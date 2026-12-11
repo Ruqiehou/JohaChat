@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 from typing import Any
@@ -14,9 +15,18 @@ from typing import Any
 from joha.ai.bot import get_ai_bot
 from joha.config.logger import tprint
 from joha.config.paths import PRIVATE_CHAT_FILE
+from joha.messaging.splitter import sentence_splitter
 
 WHITELIST_FILE = PRIVATE_CHAT_FILE
 RESET_COMMANDS = {"/重置", "/清除", "/新会话", "/reset"}
+
+
+async def _set_typing(api, user_id: int, enabled: bool) -> None:
+    """设置"正在输入"状态；协议端不支持时静默跳过。"""
+    try:
+        await api.set_input_status(int(user_id), 1 if enabled else 0)
+    except Exception as e:  # noqa: BLE001 - 状态类接口失败不影响发送
+        tprint("debug", f"[私聊] 输入状态设置失败: {e}")
 
 
 class PrivateChatService:
@@ -76,8 +86,17 @@ class PrivateChatService:
 
         try:
             tprint("info", f"[私聊] 用户{user_id}: {text[:60]}")
-            reply = await bot.chat(text, session_key=session_key, user_id=user_id)
-            await api.send_private_message(user_id=event.user_id, message=reply)
+            await _set_typing(api, event.user_id, True)
+            try:
+                reply = await bot.chat(text, session_key=session_key, user_id=user_id)
+                # 智能分句：拆成多条依次发送，模拟真人连发
+                segments = await sentence_splitter.split(reply)
+                for i, seg in enumerate(segments):
+                    if i:
+                        await asyncio.sleep(sentence_splitter.delay_for(seg))
+                    await api.send_private_message(user_id=event.user_id, message=seg)
+            finally:
+                await _set_typing(api, event.user_id, False)
             tprint("info", f"[私聊] 回复: {reply[:60]}")
         except Exception as e:  # noqa: BLE001 - 私聊异常不影响群聊
             tprint("error", f"[私聊] 处理失败: {e}", exc_info=True)

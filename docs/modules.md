@@ -55,6 +55,7 @@
 | `stages/stages.py` | Pipeline Stage 实现：学习、决策、生成、发送等阶段 |
 | `message_queue/` | `MessageQueueManager` 包：数据模型、LLM 智能合并、多用户子队列、优先级插入与超时处理 |
 | `message_builder.py` | `MessageBuilder`：组装 LLM 上下文（人设 + 历史 + 风格） |
+| `splitter.py` | `sentence_splitter`：智能分句，把整段回复拆成多条带打字延迟依次发送（LLM 断句 + 规则兜底） |
 | `image_utils.py` | 图片提取与下载工具 |
 | `vision_service.py` | 视觉服务：调用视觉 LLM 理解图片内容 |
 

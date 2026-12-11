@@ -21,6 +21,7 @@ tests/
 ├── test_history_manager.py    # 历史记录读写、存储统计
 ├── test_message_handler.py    # 消息解析（文本/图片/@/回复）
 ├── test_message_queue.py      # 消息队列、合并逻辑、快速路径
+├── test_message_splitter.py   # 智能分句、断句约束、延迟计算
 ├── test_persona_manager.py    # 人设创建/切换/绑定/查询
 ├── test_run_qq.py             # 启动流程、全局对象初始化
 ├── test_service.py            # service.process_message() 编排
@@ -140,6 +141,14 @@ python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_eva
 - 决策阶段
 - 生成阶段
 - 发送阶段
+
+### 智能分句 (`test_message_splitter.py`)
+
+- 规则断句不增删任何字符（含 URL / 行内代码保护）
+- 短回复不拆分、空文本返回空列表
+- `message_split.enabled=false` 时原样整段返回
+- `max_segments` 上限生效
+- 打字延迟按段长计算且受 `delay_cap` 裁剪
 
 ## 测试设计原则
 

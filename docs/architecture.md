@@ -106,6 +106,7 @@ tools_schema = tool_registry.list_tools()
 |------|------|------|
 | 消息构建器 | `message_builder.py` | LLM 上下文组装（人设、历史、记忆、工具） |
 | 消息队列 | `message_queue/`（manager + models） | 短时间多条消息合并，减少冗余回复 |
+| 智能分句 | `splitter.py` | 把整段回复拆成多条依次发送，模拟真人连发 |
 | 回复后处理 | `response_postprocessor.py` | 回复过滤、格式化 |
 | 图片工具 | `image_utils.py` | 图片格式转换与处理 |
 

@@ -21,6 +21,7 @@ from joha.config.paths import PICTURES_DIR
 from joha.commands import command_handler, is_admin, normalize_fallback_command
 from joha.messaging.image_utils import extract_images_from_message
 from joha.messaging.message_queue import message_queue_manager
+from joha.messaging.splitter import sentence_splitter
 from joha.runtime.runtime_context import runtime_context
 from joha.engine.service import message_engine
 from joha.runtime.tool_registry import get_tool_registry
@@ -39,6 +40,14 @@ def _get_random_tupi() -> str | None:
     if not images:
         return None
     return os.path.join(PICTURES_DIR, random.choice(images))
+
+
+async def _set_typing(bot_api, target_id: int, enabled: bool) -> None:
+    """设置"正在输入"状态；协议端不支持时静默跳过。"""
+    try:
+        await bot_api.set_input_status(int(target_id), 1 if enabled else 0)
+    except Exception as e:  # noqa: BLE001 - 状态类接口失败不影响发送
+        tprint("debug", f"[拟人] 输入状态设置失败: {e}")
 
 
 def _should_quote_reply(text: str, is_at_bot: bool, reply_to_bot: bool, group_id: str) -> bool:
@@ -191,12 +200,24 @@ class MessageHandler:
             quote_id = event.message_id
 
         async def _send_one(response: str) -> None:
-            await bot_api.send_group_message(
-                group_id=int(event.group_id),
-                message=response,
-                reply_message_id=quote_id,
-            )
-            terminal.bot_reply(group_id, response[:100])
+            # 智能分句：一条回复拆成多条依次发送，模拟真人连发
+            segments = await sentence_splitter.split(response)
+            if not segments:
+                return
+            await _set_typing(bot_api, event.group_id, True)
+            try:
+                for i, seg in enumerate(segments):
+                    if i:
+                        await asyncio.sleep(sentence_splitter.delay_for(seg))
+                    await bot_api.send_group_message(
+                        group_id=int(event.group_id),
+                        message=seg,
+                        # 只对第一条引用，后续分条正常发送更自然
+                        reply_message_id=quote_id if i == 0 else None,
+                    )
+                    terminal.bot_reply(group_id, seg[:100])
+            finally:
+                await _set_typing(bot_api, event.group_id, False)
             group_state_manager.record_bot_reply(group_id=group_id, text=response)
 
             tupi_img = _get_random_tupi()

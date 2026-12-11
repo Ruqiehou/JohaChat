@@ -114,6 +114,7 @@ joha/messaging/
 │   ├── merger.py             # LLM 合并判断与合并文本生成
 │   └── manager.py            # MessageQueueManager（多用户子队列 + 超时处理）
 ├── message_builder.py        # 消息构建器（组装 LLM 上下文）
+├── splitter.py               # 智能分句器（LLM 断句 + 规则兜底 + 打字延迟）
 ├── image_utils.py            # 图片处理工具（提取、下载）
 └── vision_service.py         # 视觉服务（图片理解）
 ```

@@ -148,6 +148,25 @@ data/
   - 整段式（兼容）：`{"id": ..., "display_name": ..., "prompt": ...}`
 - 群组模式：`data/config/group_modes.json`
 
+## 智能分句参数
+
+`config/config.json` 的 `message_split` 段控制「一条回复拆成多条依次发送」的拟人化输出：
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `enabled` | `true` | 关闭后整段回复一次性发出 |
+| `mode` | `llm` | `llm`（LLM 断句，失败自动回退）或 `rule`（纯规则切分） |
+| `provider_name` | `active` | 断句所用 provider，`active` 表示跟随当前对话 provider |
+| `timeout` | `12.0` | LLM 断句超时（秒），超时回退规则断句 |
+| `max_segments` | `6` | 单条回复最多拆成几条 |
+| `min_length` / `max_length` | `4` / `60` | 每段目标长度区间，过短的段会并入相邻段 |
+| `llm_min_length` | `24` | 短于此长度的回复不调用 LLM，直接走规则断句 |
+| `delay_min` / `delay_max` | `0.6` / `1.8` | 段间随机「打字」延迟（秒） |
+| `delay_per_char` | `0.04` | 每字追加延迟（秒） |
+| `delay_cap` | `4.0` | 单段延迟上限（秒） |
+
+> 断句只调整切分位置，**不增删任何字符**；LLM 输出与原文不一致时自动回退规则断句。历史记录与对话流仍保存完整回复，分句只影响发送环节。
+
 ## 决策引擎参数
 
 - 配置文件：`config/reply_decision.json`
@@ -163,5 +182,6 @@ data/
 | `config/private_chat.json` | 私聊白名单（`enabled` + `users`，改文件即时生效） |
 | `config/personas/<实例>/<id>.json` | 单个自定义人设正文 |
 | `config/reply_decision.json` | 决策引擎参数 |
+| `config/config.json` → `message_split` | 智能分句（分段发送）参数 |
 | `data/config/group_modes.json` | 群组模式 |
 | `data/config/user_profiles.json` | 用户画像 |

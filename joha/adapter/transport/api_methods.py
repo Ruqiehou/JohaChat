@@ -182,6 +182,13 @@ class OneBotApi:
         """撤回/删除消息"""
         return await self.call_api("delete_msg", {"message_id": message_id})
 
+    async def set_input_status(self, user_id: int, event_type: int = 1) -> dict[str, Any]:
+        """设置"正在输入"状态（0 取消 / 1 正在输入）"""
+        return await self.call_api("set_input_status", {
+            "user_id": user_id,
+            "event_type": event_type,
+        })
+
     async def group_poke(self, group_id: int, user_id: int) -> dict[str, Any]:
         """群内戳一戳"""
         return await self.call_api("group_poke", {

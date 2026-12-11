@@ -5,6 +5,7 @@
 import asyncio
 
 from joha.messaging.message_queue import message_queue_manager
+from joha.messaging.splitter import sentence_splitter
 from joha.engine.service import message_engine
 from joha.decision.group_state import group_state_manager
 from joha.utils.terminal import terminal
@@ -46,8 +47,12 @@ async def start_expired_queue_processor(bot_api):
                 timeout=60.0,
             )
             for response in responses:
-                await bot_api.send_group_message(group_id=int(merged_msg.group_id), message=response)
-                terminal.bot_reply(merged_msg.group_id, response[:100] + ('...' if len(response) > 100 else ''))
+                segments = await sentence_splitter.split(response)
+                for i, seg in enumerate(segments):
+                    if i:
+                        await asyncio.sleep(sentence_splitter.delay_for(seg))
+                    await bot_api.send_group_message(group_id=int(merged_msg.group_id), message=seg)
+                    terminal.bot_reply(merged_msg.group_id, seg[:100] + ('...' if len(seg) > 100 else ''))
                 group_state_manager.record_bot_reply(group_id=merged_msg.group_id, text=response)
         except asyncio.TimeoutError:
             await message_queue_manager.requeue_failed(merged_msg)

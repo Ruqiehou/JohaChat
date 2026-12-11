@@ -152,6 +152,18 @@ class BotAPI:
 
     # ======================== 互动操作 ========================
 
+    async def set_input_status(self, user_id: int, event_type: int = 1) -> APIResponse:
+        """设置"正在输入"状态
+
+        Args:
+            user_id: 目标用户 / 群号
+            event_type: 0 取消输入状态，1 正在输入
+
+        Returns:
+            APIResponse
+        """
+        return await self.client.set_input_status(user_id, event_type)
+
     async def group_poke(self, group_id: int, user_id: int) -> APIResponse:
         """群内戳一戳
 
