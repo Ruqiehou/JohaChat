@@ -22,6 +22,7 @@ tests/
 ├── test_message_handler.py    # 消息解析（文本/图片/@/回复）
 ├── test_message_queue.py      # 消息队列、合并逻辑、快速路径
 ├── test_message_splitter.py   # 智能分句、断句约束、延迟计算
+├── test_history_backfill.py   # 冷启动历史回填
 ├── test_persona_manager.py    # 人设创建/切换/绑定/查询
 ├── test_run_qq.py             # 启动流程、全局对象初始化
 ├── test_service.py            # service.process_message() 编排
@@ -149,6 +150,14 @@ python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_eva
 - `message_split.enabled=false` 时原样整段返回
 - `max_segments` 上限生效
 - 打字延迟按段长计算且受 `delay_cap` 裁剪
+
+### 冷启动回填 (`test_history_backfill.py`)
+
+- 本地无上下文时从协议端拉最近消息写入对话流
+- 机器人自己的消息、空文本消息被跳过
+- 本地已有上下文时不触发回填
+- 每个群每进程只回填一次
+- 协议端接口异常时静默跳过
 
 ## 测试设计原则
 

@@ -42,7 +42,7 @@
 | 文件 | 说明 |
 |------|------|
 | `service.py` | `MessageEngine` 类：对外 API，内部构造 `MessageContext` 并调用 `Pipeline.run()` |
-| `message_handler.py` | `MessageHandler` 类：消息提取、命令处理、队列、Pipeline、发送回复 |
+| `message_handler.py` | `MessageHandler` 类：消息提取、冷启动历史回填、命令处理、队列、Pipeline、发送回复 |
 | `queue_processor.py` | `start_expired_queue_processor`：定时器任务，处理过期队列 |
 | `private_chat.py` | `PrivateChatService`：白名单私聊，独立会话键 `private:<uid>`，支持 `/重置` |
 | `learning_service.py` | 学习服务：消息写入历史、风格学习、画像更新 |

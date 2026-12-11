@@ -50,6 +50,71 @@ async def _set_typing(bot_api, target_id: int, enabled: bool) -> None:
         tprint("debug", f"[拟人] 输入状态设置失败: {e}")
 
 
+# 已做过历史回填的群（每进程每群只回填一次）
+_backfilled_groups: set[str] = set()
+
+
+def _history_text(item: dict) -> str:
+    """从一条历史消息里尽量取出可读文本。"""
+    raw = str(item.get("raw_message") or "").strip()
+    if raw:
+        return raw
+    segments = item.get("message")
+    if isinstance(segments, list):
+        parts = []
+        for seg in segments:
+            if isinstance(seg, dict) and seg.get("type") == "text":
+                parts.append(str(seg.get("data", {}).get("text", "")))
+        return "".join(parts).strip()
+    return str(segments or "").strip()
+
+
+async def _backfill_group_history(bot_api, group_id: str) -> None:
+    """首次见到该群时，从协议端拉最近消息回填本地对话流，补齐冷启动上下文。"""
+    from joha.managers.group_conversation import group_conversation
+
+    # 每个群每个进程只尝试一次，避免学习链路未落盘时反复回填
+    if group_id in _backfilled_groups:
+        return
+    _backfilled_groups.add(group_id)
+
+    try:
+        if group_conversation.get_recent_messages(group_id, limit=1):
+            return
+        data = await asyncio.wait_for(
+            bot_api.get_group_message_history(int(group_id), count=20),
+            timeout=5.0,
+        )
+    except Exception as e:  # noqa: BLE001 - 回填失败不影响正常处理
+        tprint("debug", f"[消息处理] 群{group_id} 历史回填跳过: {e}")
+        return
+
+    records = data.get("messages") if isinstance(data, dict) else None
+    if not isinstance(records, list):
+        return
+
+    filled = 0
+    for item in records:
+        if not isinstance(item, dict):
+            continue
+        uid = item.get("user_id") or item.get("sender", {}).get("user_id")
+        try:
+            if not uid or int(uid) == runtime_context.bot_uin:
+                continue
+        except (TypeError, ValueError):
+            continue
+        text = _history_text(item)
+        if not text:
+            continue
+        try:
+            group_conversation.add_user_message(group_id, str(uid), text)
+            filled += 1
+        except Exception:  # noqa: BLE001
+            return
+    if filled:
+        tprint("info", f"[消息处理] 群{group_id} 冷启动回填 {filled} 条历史消息")
+
+
 def _should_quote_reply(text: str, is_at_bot: bool, reply_to_bot: bool, group_id: str) -> bool:
     """发群消息时是否使用「引用回复」。
 
@@ -88,6 +153,9 @@ class MessageHandler:
 
         if not actual_message and not image_urls:
             return
+
+        # ── 1.5 冷启动：本地无该群上下文时，从协议端回填最近消息 ──
+        await _backfill_group_history(bot_api, group_id)
 
         # ── 2. 记录群消息到状态追踪器 ──
         terminal.group_message(group_id, "用户", userid, actual_message or "[图片]")
