@@ -43,7 +43,7 @@ joha/
 ├── managers/                 # 数据管理
 ├── commands/                 # 命令系统
 ├── runtime/                  # 运行时支撑
-├── tools/                    # 工具模块
+├── tools/                    # 工具模块（每个子目录是一个「工具群」，可导出多个 Tool）
 ├── memory/                   # 分层记忆（长期事实 / 工作注意力）
 ├── config/                   # 配置加载代码（配置正文在项目根 config/）
 └── utils/                    # 通用工具函数
@@ -139,7 +139,7 @@ joha/runtime/
 ├── __init__.py
 ├── runtime_context.py        # 运行时上下文（全局对象容器）
 ├── runtime_info.py           # 运行时自我模型（身份 + 动态状态）
-├── tool_registry.py          # 工具注册中心（自动发现 tools/ 目录）
+├── tool_registry.py          # 工具注册中心（自动发现 tools/ 目录，按工具群归组）
 ├── tool_context.py           # 工具调用上下文
 ├── startup_check.py          # 启动检查（配置、依赖、目录）
 └── hot_reload.py             # 热重载（watchdog + importlib）

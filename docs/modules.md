@@ -76,7 +76,7 @@
 |------|------|
 | `runtime_context.py` | `AppContext` / `RuntimeContext`：全局对象容器（config、managers、registries） |
 | `runtime_info.py` | 运行时自我模型：固定身份层 + 动态状态层，供 system prompt 注入与只读自省 |
-| `tool_registry.py` | `ToolRegistry`：自动扫描 `tools/` 目录，注册标准 `Tool` 对象，提供 `dispatch()`（命令路径）和 `dispatch_tool()`（LLM function calling 路径）统一调度接口 |
+| `tool_registry.py` | `ToolRegistry`：自动扫描 `tools/` 目录（子目录即「工具群」，写入 `Tool.group`），注册标准 `Tool` 对象，提供 `dispatch()`（命令路径）和 `dispatch_tool()`（LLM function calling 路径）统一调度接口；可用性统一校验 `enabled_tools` 白名单、分类禁用与群聊限定 |
 | `tool_context.py` | `ToolContext`：将 QQ Event 适配为框架无关的工具调用上下文 |
 | `startup_check.py` | 启动检查：验证配置、依赖、目录结构 |
 | `hot_reload.py` | 热重载：监控文件变化，自动 `importlib.reload()`，工具模块重载后自动重新注册 |

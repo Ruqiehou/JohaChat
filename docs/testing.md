@@ -25,6 +25,7 @@ tests/
 ├── test_history_backfill.py   # 冷启动历史回填
 ├── test_forward_message.py    # 合并转发、失败回退
 ├── test_private_command.py    # 私聊命令通道、群作用域拒绝
+├── test_tool_groups.py        # 工具群归组、可用性收紧
 ├── test_persona_manager.py    # 人设创建/切换/绑定/查询
 ├── test_run_qq.py             # 启动流程、全局对象初始化
 ├── test_service.py            # service.process_message() 编排
@@ -176,6 +177,14 @@ python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_eva
 - `private_user_id` 透传到 `**kwargs` handler
 - 管理员免白名单即可执行命令，且不再进入 AI 对话
 - 非管理员且不在白名单的私聊消息被静默忽略
+
+### 工具群与可用性 (`test_tool_groups.py`)
+
+- 按 tools/ 子目录归组（`get_groups` / `get_by_group`）
+- `enabled_tools` 白名单限制 `get_all_tools` 与调度
+- 禁用工具 / 禁用分类在调度时返回"工具不可用"
+- `requires_group_id` 工具在私聊返回"该工具仅限群聊使用。"
+- 中文裸词别名仍可直接触发工具
 
 ## 测试设计原则
 

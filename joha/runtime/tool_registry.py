@@ -37,7 +37,7 @@ class ToolRegistry:
     工具注册中心
 
     功能：
-    1. 自动扫描 tools/ 目录
+    1. 自动扫描 tools/ 目录（每个子目录是一个「工具群」，可导出任意多个 Tool）
     2. 注册工具及其元信息
     3. 提供统一的调用接口
     4. 支持命令别名和分类管理
@@ -94,6 +94,7 @@ class ToolRegistry:
         aliases: list[str] = None,
         enabled: bool = True,
         policy: Any = None,
+        group: str = "",
     ):
         """
         注册一个工具
@@ -107,6 +108,7 @@ class ToolRegistry:
             aliases: 命令别名列表
             enabled: 是否启用
             policy: 可选策略对象
+            group: 所属工具群（子目录名）
         """
         tool = Tool(
             name=name,
@@ -117,6 +119,7 @@ class ToolRegistry:
             enabled=enabled,
             aliases=aliases or [],
             policy=policy,
+            group=group,
         )
         self._register(tool)
 
@@ -171,21 +174,46 @@ class ToolRegistry:
         """获取工具元信息"""
         return self._tools.get(name)
 
+    @staticmethod
+    def _is_tool_enabled(meta: Tool, enabled_tools, disabled_categories) -> bool:
+        """工具在当前配置下是否可用（enabled / 分类禁用 / 白名单）。"""
+        return (
+            meta.enabled
+            and meta.category not in disabled_categories
+            and (enabled_tools is None or meta.name in enabled_tools)
+        )
+
+    @staticmethod
+    def _tool_availability_config():
+        from joha.config.config_manager import config
+
+        return (
+            config.get_tool_config("enabled_tools", None),
+            set(config.get_tool_config("disabled_categories", [])),
+        )
+
     def get_all_tools(self) -> dict[str, Tool]:
         """获取配置允许且已启用的工具。"""
-        from joha.config.config_manager import config
-        enabled = config.get_tool_config("enabled_tools", None)
-        disabled_categories = set(config.get_tool_config("disabled_categories", []))
+        availability = self._tool_availability_config()
         return {
             name: meta for name, meta in self._tools.items()
-            if meta.enabled
-            and meta.category not in disabled_categories
-            and (enabled is None or name in enabled)
+            if self._is_tool_enabled(meta, *availability)
         }
 
     def get_tool_names(self) -> list[str]:
         """获取所有工具名称列表"""
         return list(self._tools.keys())
+
+    def get_groups(self) -> dict[str, list[str]]:
+        """按工具群（tools/ 子目录）归组，返回 {群名: [工具名, ...]}"""
+        groups: dict[str, list[str]] = {}
+        for meta in self._tools.values():
+            groups.setdefault(meta.group or "", []).append(meta.name)
+        return groups
+
+    def get_by_group(self, group: str) -> list[Any]:
+        """获取某个工具群下的全部工具（按注册顺序）"""
+        return [meta for meta in self._tools.values() if (meta.group or "") == group]
 
     async def dispatch(
         self,
@@ -209,11 +237,10 @@ class ToolRegistry:
             return None
 
         meta = self._tools.get(tool_name)
-        if not meta or not meta.enabled:
-            return None
-        from joha.config.config_manager import config
-        if meta.category in set(config.get_tool_config("disabled_categories", [])):
-            return None
+        if not meta or not self._is_tool_enabled(meta, *self._tool_availability_config()):
+            return f"工具不可用: {tool_name}"
+        if not group_id and meta.policy is not None and meta.policy.requires_group_id:
+            return "该工具仅限群聊使用。"
 
         terminal.tool_call(
             tool_name,
@@ -248,10 +275,7 @@ class ToolRegistry:
         供 LLM function calling 使用。
         """
         meta = self._tools.get(name)
-        if not meta or not meta.enabled:
-            return f"工具不可用: {name}"
-        from joha.config.config_manager import config
-        if meta.category in set(config.get_tool_config("disabled_categories", [])):
+        if meta is None or not self._is_tool_enabled(meta, *self._tool_availability_config()):
             return f"工具不可用: {name}"
 
         terminal.tool_call(
@@ -278,8 +302,8 @@ class ToolRegistry:
         自动扫描 tools/ 目录并注册工具
 
         约定：
-        - 每个工具在 tools/<tool_name>/ 子目录中
-        - 子目录下需有 tool.py 模块
+        - 每个子目录是一个「工具群」，一个工具群不限制工具数量
+        - 工具群下需有 tool.py 模块（目录名即群名）
         - 支持 TOOLS 列表（多工具）或 TOOL_META + execute()（单工具）
         - 也兼容顶层 *_tool.py 文件（旧格式，逐步迁移）
         """
@@ -324,10 +348,14 @@ class ToolRegistry:
             category=tool_meta.get("category", "general"),
             aliases=tool_meta.get("aliases", []),
             enabled=tool_meta.get("enabled", True),
+            group=fallback_name,
         )
 
     def _load_tool_from_module(self, module_name: str, fallback_name: str):
-        """从模块加载并注册工具（支持标准 Tool 与旧格式）。"""
+        """从模块加载并注册工具（支持标准 Tool 与旧格式）。
+
+        ``fallback_name`` 即工具群名（tools/ 子目录名），一个群可导出任意多个 Tool。
+        """
         module = importlib.import_module(module_name)
         registered = set()
 
@@ -337,6 +365,9 @@ class ToolRegistry:
                 "category", "aliases", "enabled",
             )) or candidate.name in registered:
                 return
+            # 未显式声明工具群时，用所在子目录名兜底
+            if not getattr(candidate, "group", ""):
+                candidate.group = fallback_name
             self.register_unified_tool(candidate)
             registered.add(candidate.name)
 

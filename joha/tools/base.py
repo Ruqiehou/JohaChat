@@ -52,3 +52,5 @@ class Tool:
     category: str = "general"
     aliases: list[str] = field(default_factory=list)
     enabled: bool = True
+    # 所属工具群（即 joha/tools/ 下的子目录名）；一个工具群可含任意多个 Tool
+    group: str = ""

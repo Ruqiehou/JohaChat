@@ -2,12 +2,17 @@
 
 ## 架构分层
 
+`joha/tools/` 下的**每个子目录是一个「工具群」**（tool group），一个工具群不限制工具数量：
+
 ```
-joha/tools/<tool_name>/
-  ├── tool.py    # 路由层：定义 TOOL_META、execute()、创建 Tool 对象
+joha/tools/<工具群>/
+  ├── tool.py    # 路由层：定义 TOOL_META、execute()、创建 Tool 对象（一个群可导出任意多个 Tool）
   ├── core.py    # 核心层：业务逻辑实现（可选，复杂工具才需要）
   └── __init__.py
 ```
+
+- 工具群名 = 子目录名，注册时自动写入 `Tool.group`（未显式声明时的兜底值）
+- `ToolRegistry.get_groups()` / `get_by_group()` 可按工具群归组查询（如 `self/` 一个群导出 4 个工具）
 
 **原则：tool.py 只负责路由和注册，core.py 负责逻辑。**
 
