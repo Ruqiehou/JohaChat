@@ -24,6 +24,7 @@ tests/
 ├── test_message_splitter.py   # 智能分句、断句约束、延迟计算
 ├── test_history_backfill.py   # 冷启动历史回填
 ├── test_forward_message.py    # 合并转发、失败回退
+├── test_private_command.py    # 私聊命令通道、群作用域拒绝
 ├── test_persona_manager.py    # 人设创建/切换/绑定/查询
 ├── test_run_qq.py             # 启动流程、全局对象初始化
 ├── test_service.py            # service.process_message() 编排
@@ -166,6 +167,15 @@ python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_eva
 - 短文本单节点、空正文直接跳过
 - Bot API 缺失 / 群号缺失时返回 False
 - 协议端转发失败时回退普通发送（保留原总结内容）
+
+### 私聊命令通道 (`test_private_command.py`)
+
+- 命令回复按会话类型路由（群消息 / 私聊消息）
+- `group_scoped` 命令在私聊被拒绝并私聊回执
+- `admin_only` 命令对非管理员在私聊被拒绝
+- `private_user_id` 透传到 `**kwargs` handler
+- 管理员免白名单即可执行命令，且不再进入 AI 对话
+- 非管理员且不在白名单的私聊消息被静默忽略
 
 ## 测试设计原则
 

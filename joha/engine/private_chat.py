@@ -1,6 +1,7 @@
 """
 私聊通道 —— 白名单用户与 AI 层大脑（AIBot）的独立多轮对话
 
+- 管理员：免白名单，可执行命令（含全部 admin 指令）
 - 白名单外：静默忽略（不回复、不建会话）
 - 白名单内：全量工具，会话键 `private:<uid>`，与群聊上下文完全隔离
 - `/重置`：清空当前用户的会话历史
@@ -13,6 +14,7 @@ import os
 from typing import Any
 
 from joha.ai.bot import get_ai_bot
+from joha.commands import command_handler, is_admin, normalize_fallback_command
 from joha.config.logger import tprint
 from joha.config.paths import PRIVATE_CHAT_FILE
 from joha.messaging.splitter import sentence_splitter
@@ -69,11 +71,22 @@ class PrivateChatService:
     async def handle(self, event, api) -> None:
         """处理一条私聊消息"""
         user_id = str(event.user_id)
-        if not self.is_allowed(user_id):
+        is_admin_user = is_admin(user_id)
+        allowed = self.is_allowed(user_id)
+        # 管理员免白名单（可发指令）；其余用户必须在白名单内
+        if not is_admin_user and not allowed:
             return
 
         text = (event.message.plain_text or "").strip()
         if not text:
+            return
+
+        # 指令优先：命中注册表则直接执行（admin 指令由注册表校验权限）
+        if await self._try_command(text, user_id, event, api):
+            return
+
+        # 白名单外（仅管理员）不参与 AI 对话
+        if not allowed:
             return
 
         session_key = f"private:{user_id}"
@@ -104,6 +117,42 @@ class PrivateChatService:
                 user_id=event.user_id,
                 message="这边出了点问题，稍后再试试",
             )
+
+    @staticmethod
+    async def _try_command(text: str, user_id: str, event, api) -> bool:
+        """尝试把私聊文本当命令执行；返回 True 表示已处理"""
+        from joha.commands.command_registry import get_command_registry
+        from joha.runtime.tool_registry import get_tool_registry
+
+        normalized = normalize_fallback_command(text)
+        if not normalized:
+            return False
+        registry = get_command_registry()
+        parts = normalized.split(maxsplit=1)
+        cmd = parts[0].lower()
+        try:
+            if registry.has(cmd):
+                await command_handler.handle_command(
+                    normalized, user_id, None, api,
+                    reply_message_id=event.message_id,
+                    private_user_id=event.user_id,
+                )
+            else:
+                if not text.startswith("/"):
+                    return False
+                result = await get_tool_registry().dispatch(
+                    cmd, parts[1] if len(parts) > 1 else "", user_id=user_id,
+                )
+                if result is None:
+                    return False
+                if result:
+                    await registry.reply(api, result, private_user_id=event.user_id)
+        except Exception as e:  # noqa: BLE001 - 命令异常不应中断私聊链路
+            tprint("error", f"[私聊] 命令 {cmd} 执行失败: {e}", exc_info=True)
+            await api.send_private_message(
+                user_id=event.user_id, message=f"❌ 命令执行失败: {e}",
+            )
+        return True
 
 
 private_chat = PrivateChatService()

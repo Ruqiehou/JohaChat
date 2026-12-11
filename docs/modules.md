@@ -44,7 +44,7 @@
 | `service.py` | `MessageEngine` 类：对外 API，内部构造 `MessageContext` 并调用 `Pipeline.run()` |
 | `message_handler.py` | `MessageHandler` 类：消息提取、冷启动历史回填、命令处理、队列、Pipeline、发送回复 |
 | `queue_processor.py` | `start_expired_queue_processor`：定时器任务，处理过期队列 |
-| `private_chat.py` | `PrivateChatService`：白名单私聊，独立会话键 `private:<uid>`，支持 `/重置` |
+| `private_chat.py` | `PrivateChatService`：白名单私聊（管理员免白名单），先执行命令再走 AI，会话键 `private:<uid>`，支持 `/重置` |
 | `learning_service.py` | 学习服务：消息写入历史、风格学习、画像更新 |
 
 ## joha/messaging/ — 消息接入与处理
@@ -63,7 +63,7 @@
 
 | 文件 | 说明 |
 |------|------|
-| `command_registry.py` | `CommandRegistry`：命令注册、查找、分发 |
+| `command_registry.py` | `CommandRegistry`：命令注册、查找、分发；`group_scoped` 命令在私聊被拒绝，回复按会话类型走群/私聊通道 |
 | `commands.py` | 通用命令处理逻辑 |
 | `commands_admin.py` | 管理员专用命令（/全局启动、/管理员列表等） |
 | `commands_model.py` | 模型管理命令（/模型、/切换模型） |

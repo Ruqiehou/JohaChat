@@ -8,7 +8,7 @@ from joha.commands.command_registry import get_command_registry
 _registry = get_command_registry()
 
 
-@_registry.register("/群状态", description="查看当前群决策状态", category="general")
+@_registry.register("/群状态", group_scoped=True, description="查看当前群决策状态", category="general")
 async def cmd_group_state(userid: str, group_id: int, bot_api, reply_message_id: int, **kwargs):
     from joha.decision.cooldown import cooldown_manager
     from joha.decision.group_state import group_state_manager

@@ -32,7 +32,7 @@ async def cmd_switch_persona(userid: str, group_id: int, bot_api, reply_message_
     return f"❌ 切换失败：未知人设 '{name}'，使用 /人设列表 查看可用人设"
 
 
-@_registry.register("/绑定人设", admin_only=True, description="绑定群到指定人设（重新绑定即覆盖，支持 id 或显示名）", category="admin")
+@_registry.register("/绑定人设", admin_only=True, group_scoped=True, description="绑定群到指定人设（重新绑定即覆盖，支持 id 或显示名）", category="admin")
 async def cmd_bind_persona(userid: str, group_id: int, bot_api, reply_message_id: int, args: list, **kwargs):
     from joha.managers.persona_manager import (
         get_group_persona_name,

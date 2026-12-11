@@ -19,6 +19,7 @@ class CommandMeta:
     handler: Callable
     aliases: list[str] = field(default_factory=list)
     admin_only: bool = False
+    group_scoped: bool = False  # 依赖当前群上下文，私聊不可用
     description: str = ""
     category: str = "general"  # general / admin / persona / model / analysis / tool
 
@@ -30,6 +31,20 @@ class CommandRegistry:
         self._commands: dict[str, CommandMeta] = {}
         self._alias_map: dict[str, str] = {}  # alias -> primary name
 
+    @staticmethod
+    async def reply(bot_api, message: str, group_id=None,
+                    private_user_id: int | None = None,
+                    reply_message_id: int | None = None):
+        """按会话类型发送回复：私聊走私聊通道，否则发群。"""
+        if private_user_id is not None:
+            return await bot_api.send_private_message(
+                user_id=int(private_user_id), message=message,
+                reply_message_id=reply_message_id,
+            )
+        return await bot_api.send_group_message(
+            group_id=group_id, message=message, reply_message_id=reply_message_id,
+        )
+
     def register(
         self,
         name: str,
@@ -37,6 +52,7 @@ class CommandRegistry:
         aliases: list[str] = None,
         description: str = "",
         category: str = "general",
+        group_scoped: bool = False,
     ):
         """装饰器：注册命令"""
         def decorator(handler: Callable):
@@ -45,6 +61,7 @@ class CommandRegistry:
                 handler=handler,
                 aliases=aliases or [],
                 admin_only=admin_only,
+                group_scoped=group_scoped,
                 description=description,
                 category=category,
             )
@@ -77,26 +94,40 @@ class CommandRegistry:
         cmd: str,
         args: list[str],
         userid: str,
-        group_id: int,
+        group_id: int | None,
         bot_api,
         reply_message_id: int = None,
+        private_user_id: int | None = None,
         **kwargs,
     ) -> str | None:
-        """派发命令到对应的 handler"""
+        """派发命令到对应的 handler
+
+        ``private_user_id`` 非空表示命令来自私聊：群作用域命令直接拒绝，
+        且所有回复（含权限拒绝）改走私聊通道。
+        """
         meta = self.get(cmd)
         if not meta:
             return None
+
+        is_private = private_user_id is not None
+
+        # 群作用域命令在私聊中没有群号可用，直接拒绝
+        if is_private and meta.group_scoped:
+            await self.reply(
+                bot_api, "❌ 该命令需在群内使用", group_id=group_id,
+                private_user_id=private_user_id, reply_message_id=reply_message_id,
+            )
+            return ""
 
         # 检查管理员权限
         if meta.admin_only:
             from joha.commands.commands import is_admin
             if not is_admin(userid):
-                await bot_api.send_group_message(
-                    group_id=group_id,
-                    message="❌ 该命令仅管理员可用",
-                    reply_message_id=reply_message_id,
+                await self.reply(
+                    bot_api, "❌ 该命令仅管理员可用", group_id=group_id,
+                    private_user_id=private_user_id, reply_message_id=reply_message_id,
                 )
-                return None
+                return ""
 
         sig = inspect.signature(meta.handler)
         call_kwargs = {
@@ -105,10 +136,15 @@ class CommandRegistry:
             "bot_api": bot_api,
             "reply_message_id": reply_message_id,
             "args": args,
+            "private_user_id": private_user_id,
+            "command_text": kwargs.get("command_text", " ".join(args)),
         }
-        # 只传 handler 真正接受的参数
+        # 只传 handler 真正接受的参数；带 **kwargs 的 handler 额外拿到 private_user_id
+        has_var_kw = any(
+            p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
         for k in list(call_kwargs.keys()):
-            if k not in sig.parameters:
+            if k not in sig.parameters and not (has_var_kw and k == "private_user_id"):
                 del call_kwargs[k]
 
         try:

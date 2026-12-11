@@ -105,17 +105,19 @@ class CommandHandler:
 
     @staticmethod
     async def handle_command(command: str, userid: str, msg_group_id: int, bot_api,
-                              ctx=None, reply_message_id: int = None) -> str | None:
+                              ctx=None, reply_message_id: int = None,
+                              private_user_id: int | None = None) -> str | None:
         """
         处理命令 — 通过命令注册表派发
 
         Args:
             command: 命令字符串
             userid: 用户ID
-            msg_group_id: 消息所在群ID
+            msg_group_id: 消息所在群ID（私聊为 None）
             bot_api: Bot API对象
             ctx: 应用上下文（AppContext）
             reply_message_id: 原始消息ID（用于引用回复）
+            private_user_id: 非空表示私聊，回复改走私聊通道
 
         Returns:
             响应消息或None
@@ -130,13 +132,15 @@ class CommandHandler:
         response = await registry.dispatch(
             cmd, args, userid, msg_group_id, bot_api,
             reply_message_id=reply_message_id,
+            private_user_id=private_user_id,
+            command_text=command,
         )
         if response is not None:
-            # 空串表示 handler 已自行发送（如“切换实例”需先发提示再后台切换）
+            # 空串表示已自行发送（如权限拒绝、切换实例先发提示）
             if response:
-                await bot_api.send_group_message(
-                    group_id=msg_group_id,
-                    message=response,
+                await registry.reply(
+                    bot_api, response, group_id=msg_group_id,
+                    private_user_id=private_user_id,
                     reply_message_id=reply_message_id,
                 )
             return response

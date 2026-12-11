@@ -84,11 +84,13 @@ def _render_help(is_admin_user: bool) -> str:
 
 
 async def send_help(bot_api, group_id: int, is_admin_user: bool,
-                    reply_message_id: int | None = None) -> str:
+                    reply_message_id: int | None = None,
+                    private_user_id: int | None = None) -> str:
     """发送完整帮助菜单"""
     text = _render_help(is_admin_user)
-    await bot_api.send_group_message(
-        group_id=int(group_id), message=text, reply_message_id=reply_message_id,
+    await _registry.reply(
+        bot_api, text, group_id=group_id,
+        private_user_id=private_user_id, reply_message_id=reply_message_id,
     )
     return text
 
@@ -96,7 +98,11 @@ async def send_help(bot_api, group_id: int, is_admin_user: bool,
 @_registry.register("/帮助", description="显示帮助菜单", category="general")
 async def cmd_help(userid: str, group_id: int, bot_api, reply_message_id: int = None, **kwargs):
     from joha.commands.commands import is_admin
-    return await send_help(bot_api, group_id, is_admin(userid), reply_message_id)
+    await send_help(
+        bot_api, group_id, is_admin(userid), reply_message_id,
+        private_user_id=kwargs.get("private_user_id"),
+    )
+    return ""  # 已自行发送
 
 
 @_registry.register("/统计", description="查看运行统计", category="general")
@@ -181,19 +187,19 @@ async def cmd_global_passive(**kwargs):
     return "全局已关闭"
 
 
-@_registry.register("/本群启动", admin_only=True, description="本群切换到主动模式", category="admin")
+@_registry.register("/本群启动", admin_only=True, group_scoped=True, description="本群切换到主动模式", category="admin")
 async def cmd_group_active(userid: str, group_id: int, **kwargs):
     get_message_engine().set_group_mode(str(group_id), "active")
     return "本群已启动"
 
 
-@_registry.register("/本群关闭", admin_only=True, description="本群切换到被动模式", category="admin")
+@_registry.register("/本群关闭", admin_only=True, group_scoped=True, description="本群切换到被动模式", category="admin")
 async def cmd_group_passive(userid: str, group_id: int, **kwargs):
     get_message_engine().set_group_mode(str(group_id), "passive")
     return "本群已关闭"
 
 
-@_registry.register("/本群全开", aliases=["/本群无限制"], admin_only=True, description="本群无判定模式", category="admin")
+@_registry.register("/本群全开", aliases=["/本群无限制"], admin_only=True, group_scoped=True, description="本群无判定模式", category="admin")
 async def cmd_group_unrestricted(userid: str, group_id: int, **kwargs):
     get_message_engine().set_group_mode(str(group_id), "unrestricted")
     return "本群已开启无判定模式（所有消息都会回复）"
@@ -207,7 +213,7 @@ async def cmd_global_unrestricted(**kwargs):
 
 # ── 群记忆管理（管理员）──
 
-@_registry.register("/记忆", admin_only=True, description="查看/管理本群长期记忆", category="admin")
+@_registry.register("/记忆", admin_only=True, group_scoped=True, description="查看/管理本群长期记忆", category="admin")
 async def cmd_group_memory(group_id: int, args: list, **kwargs):
     from joha.managers.group_memory import group_memory_manager
     from joha.memory.long_term import long_term_memory
@@ -399,10 +405,11 @@ async def cmd_switch_instance(userid: str, group_id: int, bot_api,
         return f"当前已在使用实例 {name}"
 
     # 先用「旧连接」发提示，再后台切换（切换成功后本号即从旧账号下线）
+    private_user_id = kwargs.get("private_user_id")
     try:
-        await bot_api.send_group_message(
-            group_id=group_id,
-            message=f"🔄 正在切换到实例 {name}，切换后本号将从群里下线…",
+        await _registry.reply(
+            bot_api, f"🔄 正在切换到实例 {name}，切换后本号将从群里下线…",
+            group_id=group_id, private_user_id=private_user_id,
             reply_message_id=reply_message_id,
         )
     except Exception as exc:  # noqa: BLE001
@@ -415,10 +422,9 @@ async def cmd_switch_instance(userid: str, group_id: int, bot_api,
             return
         terminal.error(msg, "切换实例")
         try:
-            await bot_api.send_group_message(
-                group_id=group_id,
-                message=f"❌ {msg}",
-                reply_message_id=reply_message_id,
+            await _registry.reply(
+                bot_api, f"❌ {msg}", group_id=group_id,
+                private_user_id=private_user_id, reply_message_id=reply_message_id,
             )
         except Exception as exc:  # noqa: BLE001
             tprint("warning", f"[切换实例] 发送结果失败: {exc}")
