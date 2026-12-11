@@ -164,6 +164,20 @@ class BotAPI:
         """
         return await self.client.set_input_status(user_id, event_type)
 
+    async def send_forward_msg(self, messages: list, group_id: int | None = None,
+                               user_id: int | None = None) -> APIResponse:
+        """发送合并转发
+
+        Args:
+            messages: 合并转发节点消息段列表
+            group_id: 群号（群聊发送时必填）
+            user_id: 用户 ID（私聊发送时必填）
+
+        Returns:
+            APIResponse
+        """
+        return await self.client.send_forward_msg(messages, group_id, user_id)
+
     async def group_poke(self, group_id: int, user_id: int) -> APIResponse:
         """群内戳一戳
 

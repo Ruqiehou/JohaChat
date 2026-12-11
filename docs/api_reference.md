@@ -62,6 +62,7 @@ from joha.adapter.protocol import BotAPI
 | `send_private_message(user_id, message="", image_path=None, reply_message_id=None)` | 发送私聊消息 |
 | `send_group_message_segments(group_id, segments, reply_message_id=None)` | 发送图文混排群消息（消息段数组） |
 | `send_private_message_segments(user_id, segments, reply_message_id=None)` | 发送图文混排私聊消息 |
+| `send_forward_msg(messages, group_id=None, user_id=None)` | 发送合并转发（消息段数组为 `node` 节点） |
 
 ### 消息管理
 
@@ -69,6 +70,7 @@ from joha.adapter.protocol import BotAPI
 |------|------|
 | `delete_message(message_id)` | 撤回 / 删除消息 |
 | `get_message(message_id)` | 获取指定消息 |
+| `set_input_status(user_id, event_type=1)` | 设置"正在输入"状态（0 取消 / 1 输入中） |
 
 ### 互动娱乐
 

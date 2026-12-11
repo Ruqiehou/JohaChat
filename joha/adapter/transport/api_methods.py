@@ -253,6 +253,19 @@ class OneBotApi:
             params["message_seq"] = message_seq
         return await self.call_api("get_group_msg_history", params)
 
+    async def send_forward_msg(self, messages: list[dict[str, Any]],
+                               group_id: int | None = None,
+                               user_id: int | None = None) -> dict[str, Any]:
+        """发送合并转发（按 group_id/user_id 自动路由群聊或私聊）"""
+        params: dict[str, Any] = {"messages": messages}
+        if group_id is not None:
+            params["message_type"] = "group"
+            params["group_id"] = group_id
+        else:
+            params["message_type"] = "private"
+            params["user_id"] = user_id
+        return await self.call_api("send_forward_msg", params)
+
     async def get_private_message_history(
         self,
         user_id: int,

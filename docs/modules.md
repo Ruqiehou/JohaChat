@@ -122,7 +122,7 @@
 | `webpage/core.py` | `WebpageTool`：正文提取，失败回退截图 |
 | `screenshot/tool.py` | `execute()`：截图工具 |
 | `screenshot/core.py` | `ScreenshotTool`：Playwright 截图 |
-| `analysis/tool.py` | `execute()`：词云、发言统计 |
+| `analysis/tool.py` | `execute()`：词云、群总结（长文本用合并转发发送） |
 | `analysis/core.py` | jieba 分词、wordcloud 渲染、统计计算 |
 | `self/tool.py` | `add_tool` 及只读自省工具 `runtime_info` / `list_tools` / `tool_info` |
 | `self/core.py` | 动态工具生成与运行时自省查询逻辑 |

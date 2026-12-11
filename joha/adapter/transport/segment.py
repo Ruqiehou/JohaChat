@@ -75,6 +75,20 @@ class MessageSegment:
         return {"type": "file", "data": data}
 
     @staticmethod
+    def node(name: str, uin: int | str,
+             content: list[MessageSegmentType]) -> MessageSegmentType:
+        """合并转发节点消息段
+        Args:
+            name: 节点显示名
+            uin: 节点显示 QQ 号
+            content: 节点内消息段列表
+        """
+        return {
+            "type": "node",
+            "data": {"name": name, "uin": str(uin), "content": content},
+        }
+
+    @staticmethod
     def json_data(data: dict[str, Any] | str) -> MessageSegmentType:
         """JSON 卡片消息段"""
         if isinstance(data, dict):
