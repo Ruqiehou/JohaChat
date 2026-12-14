@@ -87,3 +87,25 @@ def test_instance_group_bindings_isolated():
     assert pm2.get_instance_bindings("main")["200"] == "a"
     assert pm2.get_instance_bindings("main")["100"] == "b"
     shutil.rmtree(_TMP, ignore_errors=True)
+
+
+def test_personas_are_stored_per_instance(tmp_path):
+    """人设注册表与正文保存在实例配置目录中。"""
+    instance_config = tmp_path / "instance"
+    registry = instance_config / "persona_registry.json"
+    personas = instance_config / "personas"
+    personas.mkdir(parents=True)
+    (personas / "a.json").write_text(
+        json.dumps({"id": "a", "prompt": "instance persona"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+    registry.write_text(
+        json.dumps({"a": {"display_name": "A"}, "_active": "a"}, ensure_ascii=False),
+        encoding="utf-8",
+    )
+
+    pm = PersonaManager(registry_file=str(registry), personas_dir=str(personas))
+
+    assert pm.get_active_persona_name() == "a"
+    assert pm.get_persona("a")["display_name"] == "A"
+    assert (personas / "a.json").exists()
