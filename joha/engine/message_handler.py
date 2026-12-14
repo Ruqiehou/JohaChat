@@ -50,6 +50,48 @@ async def _set_typing(bot_api, target_id: int, enabled: bool) -> None:
         tprint("debug", f"[拟人] 输入状态设置失败: {e}")
 
 
+# ── 拟人化小动作 ──
+# 贴表情回应：跳过回复时用小概率"贴一下"代替说话
+_REACT_PROBABILITY = 0.2
+_REACT_EMOJI_ID = 66  # QQ 表情编号，66 = 爱心
+_REACT_KEYWORDS = (
+    "哈哈", "笑死", "草", "牛", "666", "绝了", "好耶", "泪目",
+    "破防", "绷不住", "离谱", "太强", "真的假的", "好家伙",
+)
+
+
+def _should_react(text: str) -> bool:
+    """只有短小、带明显情绪的消息才值得贴表情，避免噪音。"""
+    compact = (text or "").strip()
+    if not compact or len(compact) > 60:
+        return False
+    return any(keyword in compact for keyword in _REACT_KEYWORDS)
+
+
+async def _maybe_react(bot_api, event, text: str) -> None:
+    """决定不回复时，按概率给原消息贴表情回应，代替发言。"""
+    if not _should_react(text):
+        return
+    # 冲机器人来的消息（@/引用）却没接住，贴表情显得敷衍，跳过
+    if event.at_user_ids or event.reply_message_id is not None:
+        return
+    try:
+        from joha.engine.service import message_engine
+        mode = message_engine.get_group_mode(str(event.group_id))
+    except Exception as e:  # noqa: BLE001
+        tprint("debug", f"[拟人] 读取群模式失败，跳过表情回应: {e}")
+        return
+    if mode not in ("active", "unrestricted"):
+        return
+    if random.random() > _REACT_PROBABILITY:
+        return
+    try:
+        await bot_api.set_msg_emoji_like(event.message_id, _REACT_EMOJI_ID)
+        tprint("debug", f"[拟人] 已给群{event.group_id} 消息{event.message_id} 贴表情")
+    except Exception as e:  # noqa: BLE001
+        tprint("debug", f"[拟人] 贴表情失败: {e}")
+
+
 # 已做过历史回填的群（每进程每群只回填一次）
 _backfilled_groups: set[str] = set()
 
@@ -302,6 +344,9 @@ class MessageHandler:
             for i, r in enumerate(results):
                 if isinstance(r, Exception):
                     tprint("error", f"发送第{i}条回复失败: {r}")
+        else:
+            # 没接话：小概率贴个表情回应，代替发言
+            await _maybe_react(bot_api, event, actual_message)
 
 
 async def _send_tool_response(bot_api, event, tool_response: str):

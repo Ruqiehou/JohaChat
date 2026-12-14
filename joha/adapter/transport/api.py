@@ -164,6 +164,31 @@ class BotAPI:
         """
         return await self.client.set_input_status(user_id, event_type)
 
+    async def set_msg_emoji_like(self, message_id: int, emoji_id: int = 66,
+                                 set_like: bool = True) -> APIResponse:
+        """给消息贴表情回应
+
+        Args:
+            message_id: 消息 ID
+            emoji_id: QQ 表情编号，默认 66（爱心）
+            set_like: True 贴表情，False 取消
+
+        Returns:
+            APIResponse
+        """
+        return await self.client.set_msg_emoji_like(message_id, emoji_id, set_like)
+
+    async def get_msg_emoji_likes(self, message_id: int) -> APIResponse:
+        """获取一条消息的全部表情回应
+
+        Args:
+            message_id: 消息 ID
+
+        Returns:
+            APIResponse
+        """
+        return await self.client.get_msg_emoji_likes(message_id)
+
     async def send_forward_msg(self, messages: list, group_id: int | None = None,
                                user_id: int | None = None) -> APIResponse:
         """发送合并转发

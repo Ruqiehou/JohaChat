@@ -189,6 +189,19 @@ class OneBotApi:
             "event_type": event_type,
         })
 
+    async def set_msg_emoji_like(self, message_id: int, emoji_id: int = 66,
+                                 set_like: bool = True) -> dict[str, Any]:
+        """给消息贴表情回应（emoji_id 为 QQ 表情编号，如 66=爱心）"""
+        return await self.call_api("set_msg_emoji_like", {
+            "message_id": message_id,
+            "emoji_id": emoji_id,
+            "set": set_like,
+        })
+
+    async def get_msg_emoji_likes(self, message_id: int) -> dict[str, Any]:
+        """获取一条消息的全部表情回应"""
+        return await self.call_api("get_msg_emoji_likes", {"message_id": message_id})
+
     async def group_poke(self, group_id: int, user_id: int) -> dict[str, Any]:
         """群内戳一戳"""
         return await self.call_api("group_poke", {
