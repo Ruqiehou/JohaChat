@@ -9,6 +9,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, field
 
+from joha.decision.activity import NEUTRAL_BIAS, ActivityBias, activity_controller
 from joha.decision.cooldown import CooldownManager, cooldown_manager
 from joha.decision.group_state import group_state_manager
 from joha.decision.reply_config import reply_cfg
@@ -50,6 +51,8 @@ class MessageContext:
     intent: str = "chat"
     intent_confidence: float = 0.0
     reasons: list[str] = field(default_factory=list)
+    # 群模式：只有 active 才让「自主活跃度」参与概率/阈值（passive 下不放大也不抑制）
+    group_mode: str = "active"
 
 
 # ==================== 意图检测 ====================
@@ -278,6 +281,20 @@ def _add_reason(ctx: MessageContext, name: str, value: float):
     ctx.reasons.append(f"{name}:{value:+.2f}")
 
 
+def _activity_bias(ctx: MessageContext) -> ActivityBias:
+    """自主活跃度偏置：仅「非私聊 + active 群」生效，其余情况零影响。
+
+    活跃度由 LLM 感知群况后自主调节（见 joha/decision/activity.py），
+    这里只做读数，任何异常都退回中性，保证决策链路不因它失败。
+    """
+    if ctx.is_private or not ctx.group_id or ctx.group_mode != "active":
+        return NEUTRAL_BIAS
+    try:
+        return activity_controller.bias(ctx.group_id)
+    except Exception:  # noqa: BLE001 - 活跃度异常不得影响回复决策
+        return NEUTRAL_BIAS
+
+
 def compute_reply_prob(ctx: MessageContext, cooldown: CooldownManager = cooldown_manager) -> float:
     """计算回复概率（Logit 累加 + Sigmoid 归一化）"""
     ctx.reasons.clear()
@@ -309,6 +326,7 @@ def compute_reply_prob(ctx: MessageContext, cooldown: CooldownManager = cooldown
         return 0.0
 
     logit = 0.0
+    activity = _activity_bias(ctx)
 
     if ctx.is_private:
         private_weight = _weight("private", 1.5)
@@ -411,11 +429,19 @@ def compute_reply_prob(ctx: MessageContext, cooldown: CooldownManager = cooldown
 
     cooldown_weight = cooldown.get_cooldown_penalty(ctx.group_id, ctx.user_id)
     if cooldown_weight:
+        if activity.cooldown_scale != 1.0:
+            cooldown_weight *= activity.cooldown_scale
+            _add_reason(ctx, "cooldown_energy_scale", activity.cooldown_scale)
         logit += cooldown_weight
         _add_reason(ctx, "cooldown", cooldown_weight)
     if ctx.user_rate_limited:
         logit += lb["rate_limit_score"]
         _add_reason(ctx, "user_rate_limited", lb["rate_limit_score"])
+
+    # 自主活跃度：talkativeness 高于基线时更愿意插话，低于基线时更收敛
+    if activity.logit_bonus:
+        logit += activity.logit_bonus
+        _add_reason(ctx, "self_activity", activity.logit_bonus)
 
     _add_reason(ctx, "logit", logit)
     return 1.0 / (1.0 + math.exp(-logit))
@@ -443,6 +469,11 @@ def _get_threshold(ctx: MessageContext) -> float:
         base += ta["spam_delta"]
     elif ctx.intent == "programming":
         base += ta["programming_delta"]
+
+    # 自主活跃度：能量高时阈值下移（更愿意开口），能量低时上移（更收敛）
+    activity = _activity_bias(ctx)
+    if activity.threshold_delta:
+        base += activity.threshold_delta
 
     return max(th.get("min", 0.15), min(th.get("max", 0.85), base))
 

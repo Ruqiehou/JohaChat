@@ -42,6 +42,7 @@ _HELP_SECTIONS: list[tuple[str, list[tuple[str, str]], bool]] = [
         ("/本群启动", "本群切换到主动模式"),
         ("/本群关闭", "本群切换到被动模式"),
         ("/本群全开", "本群无判定模式（所有消息回复）"),
+        ("/活跃度 [0-1|auto|off]", "查看/调整机器人自主活跃度（管理员可调）"),
     ], True),
     ("人设与模型", [
         ("/人设列表", "查看所有人设"),
@@ -209,6 +210,53 @@ async def cmd_group_unrestricted(userid: str, group_id: int, **kwargs):
 async def cmd_global_unrestricted(**kwargs):
     get_message_engine().set_global_mode("unrestricted")
     return "全局已开启无判定模式（所有消息都会回复）"
+
+
+# ── 自主活跃度（查看所有人可用，调整仅管理员）──
+
+@_registry.register("/活跃度", aliases=["/自主活跃"], group_scoped=True,
+                    description="查看/调整机器人自主活跃度", category="admin")
+async def cmd_activity(userid: str, group_id: int, args: list = None, **kwargs):
+    """让 LLM 自主感知群况后调节活跃参数；也可由管理员手动固定/关闭。"""
+    from joha.commands.commands import is_admin
+    from joha.decision.activity import activity_controller
+
+    gid = str(group_id)
+    args = args or []
+    sub = args[1].strip() if len(args) >= 2 else ""
+
+    if not sub:
+        return activity_controller.describe(gid)
+
+    if not is_admin(str(userid)):
+        return "❌ 只有管理员能调整活跃度（可查看、不能修改）"
+
+    lowered = sub.lower()
+    if lowered in ("auto", "自动", "自主"):
+        activity_controller.set_mode(gid, "auto")
+        return "✅ 本群已恢复自主调节：由 LLM 感知群况自行决定活跃度\n（下一次评估需累计消息量且间隔达标）"
+    if lowered in ("off", "关", "关闭"):
+        activity_controller.set_mode(gid, "off")
+        return "✅ 本群自主活跃度已关闭：固定按配置基线决策，不再自主调节"
+    if lowered in ("reset", "重置"):
+        activity_controller.reset(gid)
+        return "✅ 本群自主活跃度已重置为基线并恢复自主调节"
+    if lowered in ("on", "开", "开启"):
+        activity_controller.set_mode(gid, "auto")
+        return "✅ 本群自主活跃度已开启"
+
+    try:
+        value = float(sub)
+    except ValueError:
+        return "用法：/活跃度 [0-1 数值 | auto | off | 重置]\n不带参数查看当前状态"
+
+    if not 0.0 <= value <= 1.0:
+        return "值需在 0-1 之间"
+    activity_controller.pin(gid, value)
+    return (
+        f"✅ 本群活跃度已固定为 {value:.2f}"
+        "（0=很收敛，1=很主动；/活跃度 auto 恢复自主调节）"
+    )
 
 
 # ── 群记忆管理（管理员）──

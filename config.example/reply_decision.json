@@ -72,5 +72,21 @@
     "social_intent_weight": 0.6
   },
   "busy_threshold_mpm": 25,
-  "quiet_threshold_mpm": 2
+  "quiet_threshold_mpm": 2,
+  "activity": {
+    "enabled": true,
+    "provider_name": "active",
+    "sample_size": 15,
+    "min_interval_sec": 240,
+    "history_lines": 12,
+    "baseline": 0.5,
+    "decay_tau_sec": 900,
+    "max_step": 0.15,
+    "logit_scale": 1.2,
+    "threshold_scale": 0.2,
+    "cooldown_scale": 0.6,
+    "min": 0.15,
+    "max": 0.95,
+    "timeout_sec": 12.0
+  }
 }

@@ -6,9 +6,9 @@
 from dataclasses import dataclass, field
 
 from joha.config.logger import decision_logger, tprint
-from joha.runtime.runtime_context import AppContext
 from joha.decision.cooldown import CooldownManager, cooldown_manager
 from joha.decision.reply_decision import MessageContext, build_context, evaluate_reply
+from joha.runtime.runtime_context import AppContext
 from joha.utils.terminal import terminal
 
 _VALID_GROUP_MODES = {"active", "passive", "unrestricted"}
@@ -125,6 +125,7 @@ class DecisionPipeline:
                 reply_to_bot=reply_to_bot,
                 is_pure_media=is_pure_media,
                 is_private=is_private,
+                group_mode=group_mode,
             )
             result._ctx = ctx
 

@@ -68,6 +68,9 @@ def decide_stage() -> StageFn:
             ctx.should_reply = False
             return False
 
+        # 自主活跃度：主动模式下累计消息量，够了就让 LLM 后台感知一次群况
+        _note_activity(ctx.group_id, group_mode)
+
         pipeline = app_ctx.decision_pipeline
         msg_for_decision = ctx.merged_text or ctx.message
         result = pipeline.process(
@@ -84,6 +87,9 @@ def decide_stage() -> StageFn:
         ctx.should_reply = result.should_reply
         ctx.action_level = result.action_level
 
+        _note_activity_result(ctx.group_id, result.should_reply)
+        _schedule_activity_eval(app_ctx, ctx.group_id, group_mode)
+
         if result.short_reply:
             ctx.response = result.short_reply
             return False
@@ -96,6 +102,50 @@ def decide_stage() -> StageFn:
 
         return True
     return _run
+
+
+# ── 自主活跃度辅助（异常一律吞掉，绝不影响主链路）──
+
+def _note_activity(group_id: str, group_mode: str) -> None:
+    if group_mode != "active":
+        return
+    try:
+        from joha.decision.activity import activity_controller
+
+        activity_controller.note_message(group_id)
+    except Exception as e:  # noqa: BLE001
+        tprint("debug", f"[活跃度] 统计失败: {e}")
+
+
+def _note_activity_result(group_id: str, replied: bool) -> None:
+    try:
+        from joha.decision.activity import activity_controller
+
+        if replied:
+            activity_controller.note_reply(group_id)
+        else:
+            activity_controller.note_skip(group_id)
+    except Exception as e:  # noqa: BLE001
+        tprint("debug", f"[活跃度] 记录结果失败: {e}")
+
+
+def _schedule_activity_eval(app_ctx, group_id: str, group_mode: str) -> None:
+    """到点才起后台任务；未到评估门槛时连协程都不创建"""
+    if group_mode != "active" or not group_id:
+        return
+    try:
+        from joha.decision.activity import activity_controller
+
+        if not activity_controller.due(group_id):
+            return
+        coro = activity_controller.evaluate(group_id)
+        engine = getattr(app_ctx, "message_engine", None) if app_ctx else None
+        if engine is not None and hasattr(engine, "create_background_task"):
+            engine.create_background_task(coro)
+        else:
+            asyncio.create_task(coro)
+    except Exception as e:  # noqa: BLE001
+        tprint("debug", f"[活跃度] 评估调度失败: {e}")
 
 
 # ═══════════════════════════════════════════════════════════════════════

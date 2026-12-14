@@ -1,4 +1,5 @@
 # 决策模块 - 回复决策、冷却管理
+from .activity import ActivityBias, activity_controller
 from .cooldown import cooldown_manager
 
 # 决策流水线
@@ -21,6 +22,7 @@ from .reply_decision import (
 __all__ = [
     'MessageContext', 'should_reply', 'compute_reply_prob', 'evaluate_reply', 'build_context',
     'cooldown_manager',
+    'activity_controller', 'ActivityBias',
     'DecisionPipeline', 'get_decision_pipeline', 'PipelineResult',
     'DecisionEngine', 'get_decision_engine', 'EngineResult',
 ]

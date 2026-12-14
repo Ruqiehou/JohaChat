@@ -10,11 +10,16 @@ _registry = get_command_registry()
 
 @_registry.register("/群状态", group_scoped=True, description="查看当前群决策状态", category="general")
 async def cmd_group_state(userid: str, group_id: int, bot_api, reply_message_id: int, **kwargs):
+    from joha.decision.activity import activity_controller
     from joha.decision.cooldown import cooldown_manager
     from joha.decision.group_state import group_state_manager
     gid = str(group_id)
     state = group_state_manager.get(gid)
     cd_stats = cooldown_manager.get_group_stats(gid)
+    try:
+        activity_line = activity_controller.brief(gid) + "\n"
+    except Exception:  # noqa: BLE001 - 活跃度不可用时不阻断状态输出
+        activity_line = ""
     return (
         f"📊 群 {group_id} 状态\n"
         f"━━━━━━━━━━━━━━\n"
@@ -23,6 +28,7 @@ async def cmd_group_state(userid: str, group_id: int, bot_api, reply_message_id:
         f"总消息数: {state.total_messages}\n"
         f"机器人回复: {state.bot_replies}\n"
         f"活跃对话: {'是' if state.is_active_conversation else '否'}\n"
+        f"{activity_line}"
         f"距上次回复: {cd_stats['last_reply_seconds_ago']:.0f}秒\n"
         f"群回复数: {cd_stats['total_replies']}\n"
         f"━━━━━━━━━━━━━━"

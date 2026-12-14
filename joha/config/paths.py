@@ -162,6 +162,8 @@ PERSONAS_DIR = os.path.join(RUNTIME_CONFIG_DIR, "personas")
 GROUP_STATES_FILE = os.path.join(STATE_DIR, "group_states.json")
 GROUP_STATE_FILE = GROUP_STATES_FILE  # 别名，兼容旧代码
 COOLDOWN_FILE = os.path.join(STATE_DIR, "cooldown.json")
+# 自主活跃度（LLM 感知群况后的软参数，见 joha/decision/activity.py）
+ACTIVITY_FILE = os.path.join(STATE_DIR, "activity.json")
 
 # 旧人设文本
 RENSHE_FILE_LEGACY = os.path.join(LEGACY_DIR, "renshe.txt")
