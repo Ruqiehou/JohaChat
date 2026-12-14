@@ -18,8 +18,8 @@
     "token_stats"
   ],
   "gateway_usage": {
-    "dir": "D:/asato/rqhapiV3/gateway-usage",
-    "key_name": "nbbb",
-    "route": "masu"
+    "dir": "",
+    "key_name": "",
+    "route": ""
   }
 }

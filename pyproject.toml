@@ -20,7 +20,9 @@ classifiers = [
 
 dependencies = [
     # 核心
-    "openai>=1.55.0",
+    # 代码使用 openai 1.x 的 httpx 传输接口（DefaultHttpxClient / httpx.Timeout），
+    # 3.x 起改为 HTTPX2 且不再安装 httpx，故限定 1.x
+    "openai>=1.55.0,<2",
     "httpx>=0.28.0",
     "pyyaml>=6.0.3",
     "websockets>=17.4",

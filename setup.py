@@ -16,9 +16,9 @@ except ImportError:
 
 ROOT_DIR = Path(__file__).resolve().parent
 REQUIREMENTS_FILE = ROOT_DIR / "requirements.txt"
-ROOT_CONFIG_FILE = ROOT_DIR / "config.yaml"
-CONNECTION_CONFIG_FILE = ROOT_DIR / "joha" / "adapter" / "connection.yaml"
-APP_CONFIG_FILE = ROOT_DIR / "joha" / "config" / "config.json"
+ROOT_CONFIG_FILE = ROOT_DIR / "config" / "connection.yaml"
+CONNECTION_CONFIG_FILE = ROOT_DIR / "config" / "connection.yaml"
+APP_CONFIG_FILE = ROOT_DIR / "config" / "config.json"
 RUN_FILE = ROOT_DIR / "run.py"
 
 REQUIRED_DIRS = [
@@ -26,7 +26,7 @@ REQUIRED_DIRS = [
     ROOT_DIR / "data" / "system",
     ROOT_DIR / "data" / "logs",
     ROOT_DIR / "data" / "output",
-    ROOT_DIR / "joha" / "config" / "personas",
+    ROOT_DIR / "config" / "personas",
 ]
 
 REQUIRED_IMPORTS = {
@@ -121,9 +121,9 @@ def check_files(report: SetupReport) -> None:
             report.add_err(f"文件缺失：{rel}")
 
     if ROOT_CONFIG_FILE.exists():
-        report.add_ok("根目录 config.yaml 存在")
+        report.add_ok("config/connection.yaml 存在")
     else:
-        report.add_warn("根目录 config.yaml 不存在；当前启动主要使用 joha/adapter/connection.yaml")
+        report.add_warn("config/connection.yaml 不存在；请从 config.example/ 复制模板后填写")
 
 
 def check_dirs(report: SetupReport, fix: bool) -> None:
@@ -325,8 +325,8 @@ def print_steps() -> None:
         "1. 安装 Python 3.11 或更高版本，并确认命令行可执行 python。",
         "2. 在项目根目录执行：python -m pip install -r requirements.txt",
         "3. 如需网页截图功能，执行：python -m playwright install chromium",
-        "4. 编辑 joha/adapter/connection.yaml：设置顶层 adapter（napcat 或 snowluma），并在对应段填写 bt_uin、ws_uri、ws_token；多实例时在 instances 下配置并指定 active_instance。",
-        "5. 编辑 joha/config/config.json：设置 chat-llm.active_provider，并确保对应 provider 的 api_key、base_url、model 完整。",
+        "4. 编辑 config/connection.yaml：设置顶层 adapter（napcat 或 snowluma），并在对应段填写 bt_uin、ws_uri、ws_token；多实例时在 instances 下配置并指定 active_instance。",
+        "5. 编辑 config/config.json：设置 chat-llm.active_provider，并确保对应 provider 的 api_key、base_url、model 完整。",
         "6. 启动 NapCat 或 SnowLuma，并确保其 OneBot WebSocket 服务已开启。",
         "7. 回到项目根目录执行：python setup.py --check，确认没有 [ERR]。",
         "8. 启动机器人：python run.py",
