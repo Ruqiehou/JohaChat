@@ -77,6 +77,8 @@ from joha.adapter.protocol import BotAPI
 | 方法 | 说明 |
 |------|------|
 | `group_poke(group_id, user_id)` / `friend_poke(user_id)` | 戳一戳 |
+| `set_msg_emoji_like(message_id, emoji_id=66, set_like=True)` | 给消息贴表情回应（66=爱心） |
+| `get_msg_emoji_likes(message_id)` | 获取消息的全部表情回应 |
 | `send_group_dice(group_id)` / `send_private_dice(user_id)` | 发送骰子 |
 | `send_group_rps(group_id)` / `send_private_rps(user_id)` | 发送猜拳 |
 

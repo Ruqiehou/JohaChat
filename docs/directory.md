@@ -154,6 +154,7 @@ joha/decision/
 ├── reply_decision.py          # 回复决策模型（Logit 累加 + Sigmoid 概率化）
 ├── reply_config.py            # 决策配置加载（reply_decision.json）
 ├── group_state.py             # 群状态管理（消息速率、话题、活跃度）
+├── activity.py                # 自主活跃度（LLM 感知群况 → 调节 energy/talkativeness）
 └── cooldown.py                # 冷却管理（回复冷却、用户频率限制）
 ```
 
@@ -254,6 +255,7 @@ tests/
 ├── conftest.py                # 全局 fixtures（事件循环、模块隔离）
 ├── pytest.ini                 # pytest 配置（asyncio_mode、测试路径）
 ├── test_ai_bot.py             # AI Bot、Provider 回退、重试逻辑
+├── test_activity.py           # 自主活跃度（平滑、衰减、pin/off、决策接线）
 ├── test_decision_engine.py    # 决策流水线、回复概率、意图识别
 ├── test_group_mode.py         # 群组模式管理
 ├── test_history_manager.py    # 历史记录读写、存储统计
@@ -280,6 +282,7 @@ data/
 │   │   │   ├── group_modes.json   #   群组模式
 │   │   │   └── user_profiles.json #   用户画像
 │   │   ├── state/             #     运行时状态（可重建）
+│   │   │   ├── activity.json      #   自主活跃度（每群 energy/talkativeness/心情）
 │   │   │   ├── cooldown.json      #   冷却数据
 │   │   │   └── group_states.json  #   群状态
 │   │   ├── users/<qq>/        #     用户资产

@@ -5,9 +5,9 @@
 | 指标 | 数值 |
 |------|------|
 | 测试框架 | pytest + pytest-asyncio |
-| 测试总数 | 118 |
+| 测试总数 | 90 |
 | 通过率 | 100% |
-| 测试文件数 | 11 |
+| 测试文件数 | 16 |
 
 ## 测试目录
 
@@ -16,6 +16,7 @@ tests/
 ├── conftest.py                # 全局 fixtures（事件循环、模块隔离）
 ├── pytest.ini                 # pytest 配置（asyncio_mode / sys.path）
 ├── test_ai_bot.py             # AI Bot、Provider 回退、重试逻辑
+├── test_activity.py           # 自主活跃度（平滑、衰减、pin/off、决策接线）
 ├── test_decision_engine.py    # 决策流水线、回复概率、意图识别
 ├── test_group_mode.py         # 群组模式管理
 ├── test_history_manager.py    # 历史记录读写、存储统计
@@ -65,6 +66,15 @@ python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_eva
 - 无判定模式直接回复
 - 回复决策模型（Logit + Sigmoid）
 - `MessageContext` 构建
+
+### 自主活跃度 (`test_activity.py`)
+
+- 零影响基线：中性状态不改变概率与阈值
+- 平滑与边界：单步幅度限制、区间钳制、向基线时间衰减
+- 人工干预：pin / auto / off / 重置
+- LLM 响应鲁棒解析（代码块包裹、越界数值、非 JSON）
+- 决策接线：高活跃抬高概率并下移阈值、低活跃反之、私聊与被动模式不受影响
+- 落盘持久化
 
 ### 消息队列 (`test_message_queue.py`)
 

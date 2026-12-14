@@ -42,10 +42,16 @@
 | 文件 | 说明 |
 |------|------|
 | `service.py` | `MessageEngine` 类：对外 API，内部构造 `MessageContext` 并调用 `Pipeline.run()` |
-| `message_handler.py` | `MessageHandler` 类：消息提取、冷启动历史回填、命令处理、队列、Pipeline、发送回复 |
+| `message_handler.py` | `MessageHandler` 类：消息提取、冷启动历史回填、命令处理、队列、Pipeline、发送回复；未回复时小概率贴表情 |
 | `queue_processor.py` | `start_expired_queue_processor`：定时器任务，处理过期队列 |
 | `private_chat.py` | `PrivateChatService`：白名单私聊（管理员免白名单），先执行命令再走 AI，会话键 `private:<uid>`，支持 `/重置` |
 | `learning_service.py` | 学习服务：消息写入历史、风格学习、画像更新 |
+
+### 拟人化小动作
+
+- `message_handler._maybe_react`：决定不回复时，20% 概率给原消息贴表情回应（QQ 表情 66=爱心）。
+- 仅处理 60 字内的短情绪句；`@` 机器人或引用机器人消息时不贴；仅 `active` / `unrestricted` 群生效。
+- 协议端接口：`set_msg_emoji_like` / `get_msg_emoji_likes`，见 [api_methods.py](../joha/adapter/transport/api_methods.py)。
 
 ## joha/messaging/ — 消息接入与处理
 
@@ -89,6 +95,7 @@
 | `reply_decision.py` | `evaluate_reply()`、`compute_reply_prob()`：Logit 累加 + Sigmoid 概率化 |
 | `reply_config.py` | `ReplyConfig`：从 `reply_decision.json` 热加载决策参数 |
 | `group_state.py` | `GroupStateManager`：群消息速率、话题追踪、活跃度判断 |
+| `activity.py` | `ActivityController`：自主活跃度——LLM 周期性感知群况，自主调节 energy/talkativeness，并换算成 logit 偏置、阈值偏移与冷却缩放 |
 | `cooldown.py` | `CooldownManager`：回复冷却、用户频率限制、惩罚权重 |
 
 ## joha/managers/ — 数据管理

@@ -170,7 +170,32 @@ data/
 ## 决策引擎参数
 
 - 配置文件：`config/reply_decision.json`
-- 包含：权重、阈值、意图规则、冷却参数
+- 包含：权重、阈值、意图规则、冷却参数、自主活跃度
+
+### 自主活跃度（`activity` 节）
+
+让 LLM 周期性「感知」群聊态势，把结果换算成运行时软参数（`joha/decision/activity.py`）：
+
+| 字段 | 默认 | 说明 |
+|------|------|------|
+| `enabled` | `true` | 总开关；关闭后完全按固定参数决策 |
+| `provider_name` | `active` | 评估用哪个对话 Provider，`active` 表示跟随当前模型 |
+| `sample_size` | `15` | 累计多少条群消息触发一次评估 |
+| `min_interval_sec` | `240` | 两次评估的最小间隔 |
+| `history_lines` | `12` | 评估时喂给 LLM 的最近对话行数 |
+| `baseline` | `0.5` | 中性基线，等于基线时对决策零影响 |
+| `decay_tau_sec` | `900` | 向基线回归的时间常数（情绪不会长期漂着） |
+| `max_step` | `0.15` | 单次评估允许的最大变化幅度（防突变） |
+| `logit_scale` | `1.2` | 插话欲换算成回复概率 logit 的增益 |
+| `threshold_scale` | `0.2` | 精力换算成决策阈值偏移的幅度 |
+| `cooldown_scale` | `0.6` | 精力对冷却惩罚的缩放强度 |
+| `min` / `max` | `0.15` / `0.95` | 活跃度上下限 |
+| `timeout_sec` | `12` | 单次评估超时，超时按失败退避 |
+
+运行状态：`data/instances/<账号>/state/activity.json`（单实例为 `data/state/activity.json`），
+保存每群的 energy / talkativeness / 心情 / 评估次数。
+只影响 `active`（主动）模式的群；被动模式、私聊、敏感词与停止词拦截均在活跃度之前生效。
+群内 `/活跃度` 可查看，管理员可用 `/活跃度 0-1`、`/活跃度 auto`、`/活跃度 off`、`/活跃度 重置` 干预。
 
 ## 关键配置速览
 
