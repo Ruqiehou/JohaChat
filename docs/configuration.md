@@ -1,5 +1,33 @@
 # 配置参考
 
+> 运行时配置统一放在项目根目录 `config/`（独立于 `joha` 包，整个目录已被 `.gitignore` 忽略）。
+> 配置管理代码仍在 `joha/config/`。
+
+## 配置文件的拆分
+
+`config.json` 只保留 LLM 核心配置（`chat-llm` / `vl-llm`），其余功能段各自独立成文件：
+
+| 文件 | 内容 |
+|------|------|
+| `config/config.json` | LLM 核心：`chat-llm`、`vl-llm` |
+| `config/message_queue.json` | 消息队列合并（`enabled`、`merge_window`、`llm` 等） |
+| `config/message_split.json` | 智能分句与打字延迟 |
+| `config/profile_refresh.json` | 画像后台整理节流参数 |
+| `config/bot.json` | 机器人全局模式（`mode`） |
+
+独立文件的内容**就是该段本身**，不再套一层 key，例如 `config/bot.json`：
+
+```json
+{
+  "mode": "active"
+}
+```
+
+读取时由 `ConfigManager` 合并成同一棵配置树，代码里的点号路径（如 `config.get("bot.mode")`）保持不变；
+写入时按段归属分别落盘，不会把拆分段落写回 `config.json`。
+
+兼容旧布局：某个独立文件不存在时，仍从 `config.json` 读取同名段，无需一次性迁移。
+
 ## AI 提供商配置
 
 编辑 `config/config.json`，至少配置一个 `chat-llm` 的 provider：
@@ -65,7 +93,7 @@ snowluma:
       label: 主号
       ws_uri: ws://localhost:3001
       ws_token: "xxx"
-      bt_uin: '3899129921'   # 可选：该实例的机器人 QQ 号
+      bt_uin: '1000000000'   # 可选：该实例的机器人 QQ 号（示例为占位）
       persona: joha          # 可选：该账号默认人设（切换实例时自动生效）
     second:
       label: 小号
@@ -117,6 +145,7 @@ snowluma:
 
 - `/绑定人设 <人设名>` — 给本群绑定（写入**当前账号**的绑定）
 - `/绑定人设 <群号> <人设名>` — 给指定群绑定
+- `/绑定人设 <人设名> 解绑` 或 `/绑定人设 <群号> 解绑` — 解除绑定
 - `/人设绑定 [实例名]` — 查看某实例的全部群绑定（缺省当前实例）
 
 ### 数据按账号隔离
@@ -133,7 +162,7 @@ data/
 └── output/            # 共享：工具产出（截图/沙箱）
 ```
 
-- **隔离目录**：`config`（群模式、用户画像）、`state`（群状态、冷却）、`users`（历史、风格）、`conversations`（群聊记录）、`memory`（群记忆）、`legacy`。
+- **隔离目录**：`config`（人设、群模式、用户画像）、`state`（群状态、冷却）、`users`（历史、风格）、`conversations`（群聊记录）、`memory`（群记忆）、`legacy`。
 - **共享目录**：`system`、`logs`、`output` 保持跨账号共用。
 - **生效机制**：实例名在进程启动时从 `connection.yaml` 的 `active_instance` 解析（可用环境变量 `JOHA_INSTANCE` 覆盖）。切换实例后进程会自动重启，以加载新账号的独立数据目录。
 - **数据迁移**：首次启用多实例时，`data/` 根下的业务目录会自动迁入当前实例目录（只移动、不删除）。若此前单实例数据属于某个特定账号，请先确认 `active_instance` 指向该账号再启动。
@@ -142,30 +171,12 @@ data/
 
 ## 人设与群模式
 
-- 人设注册表：`config/persona_registry.json`（人设元信息、群绑定、活跃人设）
+- 人设注册表：`config/persona_registry.json`（人设元信息、群绑定、活跃人设，跨实例共享）
 - 人设正文：`config/personas/<实例>/<id>.json`，支持两种结构：
   - 分段式（推荐）：`{"id": ..., "display_name": ..., "opening": ..., "sections": [{"title": ..., "content": ...}], "closing": ...}`，读取时渲染为 `opening + 【标题】正文 + closing`
   - 整段式（兼容）：`{"id": ..., "display_name": ..., "prompt": ...}`
-- 群组模式：`data/config/group_modes.json`
-
-## 智能分句参数
-
-`config/config.json` 的 `message_split` 段控制「一条回复拆成多条依次发送」的拟人化输出：
-
-| 参数 | 默认 | 说明 |
-| --- | --- | --- |
-| `enabled` | `true` | 关闭后整段回复一次性发出 |
-| `mode` | `llm` | `llm`（LLM 断句，失败自动回退）或 `rule`（纯规则切分） |
-| `provider_name` | `active` | 断句所用 provider，`active` 表示跟随当前对话 provider |
-| `timeout` | `12.0` | LLM 断句超时（秒），超时回退规则断句 |
-| `max_segments` | `6` | 单条回复最多拆成几条 |
-| `min_length` / `max_length` | `4` / `60` | 每段目标长度区间，过短的段会并入相邻段 |
-| `llm_min_length` | `24` | 短于此长度的回复不调用 LLM，直接走规则断句 |
-| `delay_min` / `delay_max` | `0.6` / `1.8` | 段间随机「打字」延迟（秒） |
-| `delay_per_char` | `0.04` | 每字追加延迟（秒） |
-| `delay_cap` | `4.0` | 单段延迟上限（秒） |
-
-> 断句只调整切分位置，**不增删任何字符**；LLM 输出与原文不一致时自动回退规则断句。历史记录与对话流仍保存完整回复，分句只影响发送环节。
+- 群组模式：`data/instances/<账号>/config/group_modes.json`
+- 位置：人设注册表在根 `config/persona_registry.json`；正文按实例分目录放在 `config/personas/<实例>/<id>.json`。
 
 ## 决策引擎参数
 
@@ -192,8 +203,7 @@ data/
 | `min` / `max` | `0.15` / `0.95` | 活跃度上下限 |
 | `timeout_sec` | `12` | 单次评估超时，超时按失败退避 |
 
-运行状态：`data/instances/<账号>/state/activity.json`（单实例为 `data/state/activity.json`），
-保存每群的 energy / talkativeness / 心情 / 评估次数。
+运行状态：`data/instances/<账号>/state/activity.json`（每群的 energy / talkativeness / 心情 / 评估次数）。
 只影响 `active`（主动）模式的群；被动模式、私聊、敏感词与停止词拦截均在活跃度之前生效。
 群内 `/活跃度` 可查看，管理员可用 `/活跃度 0-1`、`/活跃度 auto`、`/活跃度 off`、`/活跃度 重置` 干预。
 
@@ -201,12 +211,18 @@ data/
 
 | 文件 | 用途 |
 |------|------|
-| `config/config.json` | AI Provider / LLM 配置 |
+| `config/config.json` | AI Provider / LLM 核心配置（`chat-llm`、`vl-llm`） |
+| `config/message_queue.json` | 消息队列合并参数 |
+| `config/message_split.json` | 智能分句与打字延迟 |
+| `config/profile_refresh.json` | 画像后台整理节流参数 |
+| `config/bot.json` | 机器人全局模式 |
+| `config/tool_config.json` | 工具开关、工具选择策略 |
 | `config/connection.yaml` | OneBot 后端（NapCat / SnowLuma）WebSocket 地址、Token、自动启动 |
-| `config/persona_registry.json` | 人设注册表（元信息 + 群绑定） |
+| `config/admin_config.json` | 管理员列表 |
+| `config/persona_registry.json` | 人设注册表（元信息 + 群绑定，跨实例共享） |
 | `config/private_chat.json` | 私聊白名单（`enabled` + `users`，改文件即时生效） |
-| `config/personas/<实例>/<id>.json` | 单个自定义人设正文 |
+| `config/personas/<实例>/<id>.json` | 单个自定义人设正文（按实例分目录） |
 | `config/reply_decision.json` | 决策引擎参数 |
-| `config/config.json` → `message_split` | 智能分句（分段发送）参数 |
-| `data/config/group_modes.json` | 群组模式 |
-| `data/config/user_profiles.json` | 用户画像 |
+| `config/github.json` | GitHub 工具群配置（token、active_repos、review_mode 等，模板见 `config.example/github.json`） |
+| `data/instances/<账号>/config/group_modes.json` | 群组模式 |
+| `data/instances/<账号>/config/user_profiles.json` | 用户画像 |

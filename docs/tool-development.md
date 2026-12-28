@@ -6,13 +6,14 @@
 
 ```
 joha/tools/<工具群>/
-  ├── tool.py    # 路由层：定义 TOOL_META、execute()、创建 Tool 对象（一个群可导出任意多个 Tool）
+  ├── tool.py    # 路由层：导出 Tool 或 TOOLS（可含多个）
   ├── core.py    # 核心层：业务逻辑实现（可选，复杂工具才需要）
   └── __init__.py
 ```
 
 - 工具群名 = 子目录名，注册时自动写入 `Tool.group`（未显式声明时的兜底值）
-- `ToolRegistry.get_groups()` / `get_by_group()` 可按工具群归组查询（如 `self/` 一个群导出 4 个工具）
+- 一个群可以只放 1 个工具（如 search、webpage），也可以放多个（如 self、analysis）
+- 工具的全局唯一标识仍是 `Tool.name`，与群名无关
 
 **原则：tool.py 只负责路由和注册，core.py 负责逻辑。**
 
@@ -23,10 +24,10 @@ joha/tools/<工具群>/
 
 ## 新建工具步骤
 
-### 1. 创建目录
+### 1. 创建工具群目录
 
 ```
-joha/tools/<tool_name>/
+joha/tools/<工具群>/
   __init__.py
   tool.py
   core.py        # 可选

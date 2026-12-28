@@ -2,7 +2,34 @@
 
 所有重要版本变更记录。
 
-## 未发布（基于 v4.5.0）
+## v4.5.1 (2026-12-28)
+
+> 从 Masu 5.2.x 按功能点搬迁：画像/档案体系、help/qq_web、搜索无头浏览器、
+> 配置拆分、消息队列按群隔离、GitHub 工具群、群记忆按人设隔离。
+
+### 画像与群档案
+
+- 新增 `user_dossier` / `group_dossier` 标准 JSON 与 `schemas/`（loader + 6 个 JSON Schema）
+- 风格数据并入用户画像：`style_learner` 改读写 `profile.style`，启动批量迁移旧 `style.json`
+- 新增 `ProfileRefresher`：LLM 后台按群节流整理画像（人物速写/兴趣/性格/标签）
+- 场景/记忆/群友档案注入上下文；回复前随机停顿、表情包改概率触发
+- `/画像` 支持 QQ 号 / 昵称 / @；新增 `/群档案`、`/设置画像`；`user_profile` / `group_profile` 只读 AI 工具
+- 明确用户自述（喜欢/讨厌/自称）顺手写入画像标签
+
+### 工具与交互
+
+- `/帮助` 改为简化目录；新增 `help` 工具集中管理公共/管理/工具帮助
+- 新增 `qq_web` 工具：本地 QQ 消息收发页（`127.0.0.1:12345`，经 SnowLuma，仅管理员）
+- 搜索工具改为全程无头浏览器（Bing → 百度 → DuckDuckGo，移除 ddgs/API 搜索）
+- 新增 GitHub 工具群：`github` / `github_review` / `github_triage` / `github_fix`
+- `ToolPolicy` 新增 `timeout_seconds`
+
+### 工程与运维
+
+- 主配置拆分：`config.json` 只留 LLM，`message_queue` / `message_split` / `profile_refresh` / `bot` 独立成文件
+- 消息队列处理阶段按群隔离（同群串行、跨群并行）
+- 群长期记忆按人设隔离，修复人设切换后旧身份残留
+- 新增 `AGENTS.md` 版本号规则；测试规模 30 文件 / 177 例
 
 ### 决策系统
 
@@ -16,10 +43,6 @@
 
 - 未回复时按 20% 概率给原消息贴表情回应（QQ 表情 66=爱心），仅短情绪句、非 `@`/引用、`active` / `unrestricted` 群生效
 - 新增 OneBot API：`set_msg_emoji_like`、`get_msg_emoji_likes`
-
-### 文档
-
-- README、管理员手册、配置、模块、目录、测试文档补充自主活跃度与拟人化互动说明
 
 ---
 

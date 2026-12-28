@@ -9,6 +9,10 @@
 
 ```bash
 pip install -r requirements.txt
+
+# 可选：初始化配置模板
+cp -r config.example/* config/   # Linux/macOS
+# Windows: xcopy config.example config /E /I
 ```
 
 ## 配置
@@ -44,8 +48,14 @@ pip install -r requirements.txt
 QQ 模式下，确保 `config/connection.yaml` 中 WebSocket 地址正确：
 
 ```yaml
-ws_uri: "ws://[::1]:3002"
-ws_token: ""
+adapter: snowluma
+snowluma:
+  active_instance: main
+  instances:
+    main:
+      ws_uri: "ws://[::1]:3001"
+      ws_token: ""
+      bt_uin: "你的QQ号"
 ```
 
 > OneBot 后端（NapCat）默认监听 IPv6，地址为 `[::1]`。如使用 IPv4 可改为 `ws://127.0.0.1:3002`。
@@ -53,7 +63,7 @@ ws_token: ""
 ### 3. 人设与群模式
 
 - 人设注册表：`config/persona_registry.json`（正文在 `config/personas/<实例>/<id>.json`）
-- 群组模式：`data/config/group_modes.json`
+- 群组模式：`data/instances/<账号>/config/group_modes.json`
 
 ## 启动
 
@@ -76,5 +86,5 @@ python run.py
 ## 验证
 
 - 在配置的 QQ 群中发送消息，观察机器人回复
-- 发送 `/帮助` 查看所有可用命令
+- 发送 `/帮助` 查看帮助目录（`帮助 公共` / `帮助 管理` / `帮助 工具` 查看分类详情）
 - 尝试自然对话触发工具调用（如"查一下运势"、"签到"）

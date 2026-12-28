@@ -46,60 +46,64 @@ pip install -r requirements.txt
 # 主配置（复制示例文件）
 cp config.example/config.json config/config.json
 
-# config/connection.yaml 已存在，直接编辑即可
+# 拆分出去的功能段配置（缺失时自动回退到 config.json 的同名段，可按需复制）
+cp config.example/message_queue.json config/message_queue.json
+cp config.example/message_split.json config/message_split.json
+cp config.example/profile_refresh.json config/profile_refresh.json
+cp config.example/bot.json config/bot.json
+
+# 连接配置（首次部署时复制模板，再填本机凭据）
+cp config.example/connection.yaml config/connection.yaml
 ```
 
 ### 3.2 编辑 connection.yaml
 
 ```yaml
 # 选择 OneBot 后端：napcat / snowluma
-adapter: napcat
+adapter: snowluma
 
 napcat:
-  ws_url: ws://127.0.0.1:3002           # NapCat WebSocket 地址
-  access_token: ""                       # Token，无鉴权留空
-  bot_uin: "你的机器人QQ号"              # 必填
-  root: "你的管理员QQ号"                  # 超级管理员
+  ws_uri: ws://localhost:3002          # NapCat WebSocket 地址
+  ws_token: 你的token                  # 无鉴权留空
+  auto_start: false                    # 是否允许 Joha 拉起 NapCat（仅 Windows）
 
 snowluma:
-  ws_url: ws://127.0.0.1:3001           # SnowLuma WebSocket 地址（默认 3001）
-  access_token: ""                       # Token，无鉴权留空
-  bot_uin: "你的机器人QQ号"              # 必填
-  root: "你的管理员QQ号"                  # 超级管理员
-
-settings:
-  debug: true                            # 首次运行建议开启
-  hot_reload: false                      # 生产环境建议关闭
-
-logging:
-  level: INFO                            # DEBUG/INFO/WARNING/ERROR
-  log_dir: log                           # 日志目录
+  active_instance: main
+  instances:
+    main:
+      label: 主号
+      ws_uri: ws://localhost:3001      # SnowLuma WebSocket 地址（默认 3001）
+      ws_token: 你的token
+      bt_uin: '你的QQ号'
+      persona: joha
 ```
 
-> `adapter` 决定实际生效的后端段：`napcat` 与 `snowluma` 均为 OneBot 11 正向 WebSocket，二者的 `ws_url` 默认端口分别为 3002 / 3001。
+> `adapter` 决定实际生效的后端段：`napcat` 与 `snowluma` 均为 OneBot 11 正向 WebSocket，二者的 `ws_uri` 默认端口分别为 3002 / 3001。
 
 ### 3.3 编辑 config.json
 
 ```json
 {
-  "llm": {
+  "chat-llm": {
     "active_provider": "deepseek",
     "providers": [
       {
         "name": "deepseek",
         "label": "深度求索",
-        "role": "chat",
-        "api_key": "sk-你的密钥",
+        "api_key": "${JOHA_DEEPSEEK_API_KEY}",
         "base_url": "https://api.deepseek.com/v1",
-        "model": "deepseek-v4-flash",
+        "model": "deepseek-flash",
         "default": true
       }
     ]
-  },
-  "admin": {
-    "admins": ["你的管理员QQ号", "另外的管理员QQ号"]
   }
 }
+```
+
+管理员名单在 `config/admin_config.json`：
+
+```json
+{"admins": ["你的管理员QQ号"]}
 ```
 
 ---
@@ -158,8 +162,8 @@ After=network.target
 [Service]
 Type=simple
 User=youruser
-WorkingDirectory=/path/to/JohaChat
-ExecStart=/path/to/JohaChat/venv/bin/python run.py
+WorkingDirectory=/path/to/Joha
+ExecStart=/path/to/Joha/venv/bin/python run.py
 Restart=on-failure
 RestartSec=10
 
@@ -169,9 +173,9 @@ WantedBy=multi-user.target
 
 ```bash
 sudo systemctl daemon-reload
-sudo systemctl enable joha
-sudo systemctl start joha
-sudo systemctl status joha
+sudo systemctl enable Joha
+sudo systemctl start Joha
+sudo systemctl status Joha
 ```
 
 **Windows (使用任务计划程序):**
@@ -179,7 +183,7 @@ sudo systemctl status joha
 1. 打开"任务计划程序"
 2. 创建基本任务 → 触发器：系统启动时
 3. 操作：启动程序 `python run.py`
-4. 起始于：`C:\Users\ASUS\Desktop\JohaChat`
+4. 起始于：`D:\asato\Joha`
 
 ---
 
@@ -207,9 +211,9 @@ Get-Content data/logs/joha.log -Wait
 
 ```python
 # 检查机器人是否在线
-from joha.adapter import MessageClient
+from joha.runtime.runtime_context import get_bot_api
 
-# 如果 MessageClient 正常运行且 WebSocket 连接正常，机器人即在线
+# get_bot_api() 非 None 且 WebSocket 连接正常，即在线
 ```
 
 ---
@@ -250,7 +254,7 @@ echo "备份完成: $BACKUP_DIR"
 ```bash
 # crontab -e
 # 每天凌晨 2 点备份
-0 2 * * * /path/to/JohaChat/backup.sh
+0 2 * * * /path/to/Joha/backup.sh
 ```
 
 ---
@@ -261,7 +265,7 @@ echo "备份完成: $BACKUP_DIR"
 
 ```bash
 # 1. 停止机器人
-sudo systemctl stop joha
+sudo systemctl stop Joha
 
 # 2. 备份数据
 ./backup.sh
@@ -273,10 +277,10 @@ git pull origin main
 pip install -r requirements.txt
 
 # 5. 检查配置文件变更
-# 对比 config.example.json 看是否有新增配置项
+# 对比 config.example/ 看是否有新增配置项
 
 # 6. 重启机器人
-sudo systemctl start joha
+sudo systemctl start Joha
 ```
 
 ### 8.2 配置文件合并
@@ -292,7 +296,7 @@ diff config.example/config.json config/config.json
 ## 9. 安全建议
 
 1. **不要提交密钥**: 整个 `config/` 已在 `.gitignore` 中，仓库只保留 `config.example/` 模板；`connection.yaml` 的 `ws_token` 等凭据只写本地
-2. **密钥走环境变量**: LLM API Key 用 `.env` 中的 `JOHA_*_API_KEY` 提供，配置文件里保留 `${JOHA_*_API_KEY}` 占位符
+2. **密钥走环境变量**: LLM API Key 用 `.env` 中的 `Joha_*_API_KEY` 提供，配置文件里保留 `${Joha_*_API_KEY}` 占位符
 3. **限制管理员**: 管理员 QQ 号应控制在最小范围
 4. **定期更换密钥**: LLM API Key 与 OneBot token 定期更换
 5. **日志清理**: 定期清理 `data/logs/` 中的旧日志文件
@@ -309,10 +313,8 @@ diff config.example/config.json config/config.json
 
 ```json
 {
-  "message_queue": {
-    "merge_window": 180.0,     // 增大窗口减少调用
-    "max_queue_size": 8         // 增大队列容量
-  }
+  "merge_window": 180.0,     // 增大窗口减少调用
+  "max_queue_size": 8         // 增大队列容量
 }
 ```
 

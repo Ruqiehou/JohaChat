@@ -3,7 +3,7 @@ import joha
 
 
 def test_joha_version():
-    assert joha.__version__ == "4.5.0"
+    assert joha.__version__ == "4.5.1"
 
 
 def test_adapter_version_matches_joha():

@@ -42,16 +42,10 @@
 | 文件 | 说明 |
 |------|------|
 | `service.py` | `MessageEngine` 类：对外 API，内部构造 `MessageContext` 并调用 `Pipeline.run()` |
-| `message_handler.py` | `MessageHandler` 类：消息提取、冷启动历史回填、命令处理、队列、Pipeline、发送回复；未回复时小概率贴表情 |
+| `message_handler.py` | `MessageHandler` 类：消息提取、命令处理、队列、Pipeline、发送回复 |
 | `queue_processor.py` | `start_expired_queue_processor`：定时器任务，处理过期队列 |
-| `private_chat.py` | `PrivateChatService`：白名单私聊（管理员免白名单），先执行命令再走 AI，会话键 `private:<uid>`，支持 `/重置` |
+| `private_chat.py` | `PrivateChatService`：白名单私聊，独立会话键 `private:<uid>`，支持 `/重置` |
 | `learning_service.py` | 学习服务：消息写入历史、风格学习、画像更新 |
-
-### 拟人化小动作
-
-- `message_handler._maybe_react`：决定不回复时，20% 概率给原消息贴表情回应（QQ 表情 66=爱心）。
-- 仅处理 60 字内的短情绪句；`@` 机器人或引用机器人消息时不贴；仅 `active` / `unrestricted` 群生效。
-- 协议端接口：`set_msg_emoji_like` / `get_msg_emoji_likes`，见 [api_methods.py](../joha/adapter/transport/api_methods.py)。
 
 ## joha/messaging/ — 消息接入与处理
 
@@ -60,8 +54,7 @@
 | `pipeline.py` | `Pipeline` 类：Stage 链式调用引擎，`MessageContext` 贯穿所有 Stage |
 | `stages/stages.py` | Pipeline Stage 实现：学习、决策、生成、发送等阶段 |
 | `message_queue/` | `MessageQueueManager` 包：数据模型、LLM 智能合并、多用户子队列、优先级插入与超时处理 |
-| `message_builder.py` | `MessageBuilder`：组装 LLM 上下文（人设 + 历史 + 风格） |
-| `splitter.py` | `sentence_splitter`：智能分句，把整段回复拆成多条带打字延迟依次发送（LLM 断句 + 规则兜底） |
+| `message_builder.py` | `MessageBuilder`：组装 LLM 上下文（人设 + 风格 + 当前发言人档案 + 用户长期记忆 + 群记忆 + 工作记忆 + 相关群友简档 + 当前时间场景） |
 | `image_utils.py` | 图片提取与下载工具 |
 | `vision_service.py` | 视觉服务：调用视觉 LLM 理解图片内容 |
 
@@ -69,12 +62,12 @@
 
 | 文件 | 说明 |
 |------|------|
-| `command_registry.py` | `CommandRegistry`：命令注册、查找、分发；`group_scoped` 命令在私聊被拒绝，回复按会话类型走群/私聊通道 |
+| `command_registry.py` | `CommandRegistry`：命令注册、查找、分发 |
 | `commands.py` | 通用命令处理逻辑 |
 | `commands_admin.py` | 管理员专用命令（/全局启动、/管理员列表等） |
 | `commands_model.py` | 模型管理命令（/模型、/切换模型） |
 | `commands_persona.py` | 人设管理命令（/人设列表、/切换人设、/绑定人设等） |
-| `commands_user.py` | 用户命令（/帮助、/群状态、/画像、/风格等） |
+| `commands_user.py` | 用户命令（/群状态、/画像、/群档案、/活跃榜等；/风格 已并入 /画像 别名） |
 
 ## joha/runtime/ — 运行时支撑
 
@@ -82,7 +75,7 @@
 |------|------|
 | `runtime_context.py` | `AppContext` / `RuntimeContext`：全局对象容器（config、managers、registries） |
 | `runtime_info.py` | 运行时自我模型：固定身份层 + 动态状态层，供 system prompt 注入与只读自省 |
-| `tool_registry.py` | `ToolRegistry`：自动扫描 `tools/` 目录（子目录即「工具群」，写入 `Tool.group`），注册标准 `Tool` 对象，提供 `dispatch()`（命令路径）和 `dispatch_tool()`（LLM function calling 路径）统一调度接口；可用性统一校验 `enabled_tools` 白名单、分类禁用与群聊限定 |
+| `tool_registry.py` | `ToolRegistry`：自动扫描 `tools/` 目录，注册标准 `Tool` 对象，提供 `dispatch()`（命令路径）和 `dispatch_tool()`（LLM function calling 路径）统一调度接口 |
 | `tool_context.py` | `ToolContext`：将 QQ Event 适配为框架无关的工具调用上下文 |
 | `startup_check.py` | 启动检查：验证配置、依赖、目录结构 |
 | `hot_reload.py` | 热重载：监控文件变化，自动 `importlib.reload()`，工具模块重载后自动重新注册 |
@@ -95,49 +88,65 @@
 | `reply_decision.py` | `evaluate_reply()`、`compute_reply_prob()`：Logit 累加 + Sigmoid 概率化 |
 | `reply_config.py` | `ReplyConfig`：从 `reply_decision.json` 热加载决策参数 |
 | `group_state.py` | `GroupStateManager`：群消息速率、话题追踪、活跃度判断 |
-| `activity.py` | `ActivityController`：自主活跃度——LLM 周期性感知群况，自主调节 energy/talkativeness，并换算成 logit 偏置、阈值偏移与冷却缩放 |
 | `cooldown.py` | `CooldownManager`：回复冷却、用户频率限制、惩罚权重 |
+| `activity.py` | `ActivityController`：自主活跃度——LLM 周期性感知群况，自主调节 energy/talkativeness，并换算成 logit 偏置、阈值偏移与冷却缩放 |
 
 ## joha/managers/ — 数据管理
 
 | 文件 | 说明 |
 |------|------|
 | `persona_manager.py` | `PersonaManager`：参数化人设系统，支持创建/切换/绑定/查询 |
-| `style_learner.py` | `StyleLearner`：分析消息风格特征，生成模仿风格，清除风格数据 |
-| `user_profile.py` | `UserProfileManager`：用户活跃度、情感历史、趋势分析、TOP 排行 |
+| `style_learner.py` | `StyleLearner`：分析消息风格特征，生成模仿风格，风格数据并入画像 `profile.style`，旧 `style.json` 自动迁移 |
+| `user_profile.py` | `UserProfileManager`：用户活跃度、情感历史、趋势分析、TOP 排行、字段更新 |
+| `profile_refresher.py` | `ProfileRefresher`：LLM 画像后台整理（人物速写/兴趣/性格/标签/偏好风格），按群节流、失败静默 |
+| `user_dossier.py` | 群友个人档案（标准 JSON）：整合画像 + 长期记忆 + 聊天风格，构建/序列化/Schema 校验 |
+| `group_dossier.py` | 群档案（标准 JSON）：整合群记忆 + 群长期记忆 + 模式 + 人设 + 群状态 + 活跃度 + 成员 + 对话流统计 |
 | `history_manager.py` | `HistoryManager`：JSON 文件存储，按用户/群隔离，支持学习/回复双文件 |
 | `group_mode.py` | `GroupModeConfig`：群组模式管理，支持全局/本群模式 |
 | `group_conversation.py` | `GroupConversationManager`：群对话活跃度、话题追踪 |
 | `group_memory.py` | `GroupMemory`：群长期记忆、摘要生成 |
 | `admin.py` | `AdminManager`：管理员列表管理 |
-| `config/persona_registry.json` | 人设注册表（元信息、群绑定、活跃人设）；正文在 `config/personas/<实例>/<id>.json` |
-
-## joha/memory/ — 分层记忆
-
-| 文件 | 说明 |
-|------|------|
-| `long_term.py` | `LongTermMemory`：长期事实记忆，按 user/group/global 作用域隔离，关键词召回 + 时间衰减 + 相似去重；`extract_explicit_memory()` 从「记住 / 我叫 / 我喜欢 / 别忘了」自动提取；`build_block()` 注入 system prompt |
-| `working_memory.py` | `WorkingMemory`：群聊窗口注意力（最近谁发言、自己说了几条、未接住的提问），`build_block()` 注入 system prompt |
+| `config/persona_registry.json` | 人设注册表（元信息、群绑定、活跃人设）；正文按实例放在 `config/personas/<实例>/<id>.json` |
 
 ## joha/tools/ — 工具模块
 
 | 文件 | 说明 |
 |------|------|
-| `search/tool.py` | `execute()`：API 搜索 / 浏览器搜索 + AI 总结 |
-| `search/core.py` | DuckDuckGo API 调用、Bing 浏览器搜索、AI 总结 |
+| `search/tool.py` | `execute()`：浏览器搜索（Bing/百度/DuckDuckGo 回退）+ 可选 AI 总结 |
+| `search/core.py` | Playwright 渲染搜索页并从 DOM 提取标题/链接/摘要，URL 跳转还原 |
 | `webpage/tool.py` | `execute()`：网页抓取工具 |
 | `webpage/core.py` | `WebpageTool`：正文提取，失败回退截图 |
 | `screenshot/tool.py` | `execute()`：截图工具 |
 | `screenshot/core.py` | `ScreenshotTool`：Playwright 截图 |
-| `analysis/tool.py` | `execute()`：词云、群总结（长文本用合并转发发送） |
+| `analysis/tool.py` | `execute()`：词云、发言统计 |
 | `analysis/core.py` | jieba 分词、wordcloud 渲染、统计计算 |
+| `user_profile/tool.py` | `user_profile`：按 QQ 号/昵称查询群友档案（只读，支持 `format=json`） |
+| `user_profile/core.py` | 基于标准档案（user_dossier）的文本渲染、群友列表/搜索 |
+| `help/tool.py` | `help`：分类帮助工具（公共/管理/工具） |
+| `help/core.py` | 帮助目录与公共/管理/工具帮助内容渲染 |
+| `qq_web/tool.py` | `qq_web`：启动本地 QQ 消息收发页（127.0.0.1:12345，管理员，start/status/stop） |
+| `qq_web/server.py` | aiohttp 页面服务 + WebSocket 实时推送，收发/历史/会话均走 SnowLuma OneBot API |
+| `group_profile/tool.py` | `group_profile`：读取本群标准档案（只读，支持 `format=json`） |
+| `group_profile/core.py` | 基于群档案（group_dossier）的文本/JSON 输出 |
 | `self/tool.py` | `add_tool` 及只读自省工具 `runtime_info` / `list_tools` / `tool_info` |
 | `self/core.py` | 动态工具生成与运行时自省查询逻辑 |
 | `base.py` | `Tool` / `ToolResult` / `ToolPolicy` 标准定义 |
 | `executor.py` | 工具执行器：从 `ToolRegistry` 调度执行，用于 LLM function calling |
 | `url_safety.py` | URL 安全检测，过滤危险链接 |
 
-## joha/config/ — 配置与日志
+## joha/schemas/ — 标准 JSON Schema
+
+| 文件 | 说明 |
+|------|------|
+| `user_dossier.schema.json` | 群友个人档案（统一标准 JSON），整合画像 + 长期记忆 + 聊天风格 |
+| `user_profile.schema.json` | 用户画像持久化记录 |
+| `long_term_item.schema.json` | 长期记忆单条记录 |
+| `long_term_store.schema.json` | 长期记忆存储文件 |
+| `group_dossier.schema.json` | 群档案（统一标准 JSON） |
+| `group_memory.schema.json` | 群聊记忆记录 |
+| `loader.py` | Schema 加载与校验通用工具（`load_schema` / `validate_with_schema`） |
+
+## joha/config/ — 配置管理代码
 
 | 文件 | 说明 |
 |------|------|
@@ -147,8 +156,7 @@
 | `paths.py` | 路径常量：`PROJECT_ROOT`、`RUNTIME_CONFIG_DIR`、`LOG_DIR`、各运行时配置文件路径 |
 
 运行时配置（`config.json`、`connection.yaml`、`admin_config.json`、`reply_decision.json`、
-`private_chat.json`、人设注册表 `persona_registry.json` 及 `personas/` 正文）统一放在项目根目录 `config/`，
-不在代码包内；仓库只提供 `config.example/` 模板，详见 [directory.md](directory.md)。
+`private_chat.json`、人设注册表 `persona_registry.json` 及 `personas/` 正文）统一放在项目根目录 `config/`，不在代码包内，详见 [directory.md](directory.md)。
 
 ## joha/utils/ — 工具函数
 

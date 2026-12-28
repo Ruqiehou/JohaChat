@@ -5,34 +5,42 @@
 | 指标 | 数值 |
 |------|------|
 | 测试框架 | pytest + pytest-asyncio |
-| 测试总数 | 90 |
+| 测试总数 | 177 |
 | 通过率 | 100% |
-| 测试文件数 | 16 |
+| 测试文件数 | 30 |
 
 ## 测试目录
 
 ```
 tests/
-├── conftest.py                # 全局 fixtures（事件循环、模块隔离）
-├── pytest.ini                 # pytest 配置（asyncio_mode / sys.path）
-├── test_ai_bot.py             # AI Bot、Provider 回退、重试逻辑
-├── test_activity.py           # 自主活跃度（平滑、衰减、pin/off、决策接线）
-├── test_decision_engine.py    # 决策流水线、回复概率、意图识别
-├── test_group_mode.py         # 群组模式管理
-├── test_history_manager.py    # 历史记录读写、存储统计
-├── test_message_handler.py    # 消息解析（文本/图片/@/回复）
-├── test_message_queue.py      # 消息队列、合并逻辑、快速路径
-├── test_message_splitter.py   # 智能分句、断句约束、延迟计算
-├── test_history_backfill.py   # 冷启动历史回填
+├── test_activity.py           # 自主活跃度
+├── test_adapter_config.py     # 适配器配置与多实例
+├── test_data_scope.py         # 数据隔离
+├── test_decision.py           # 决策引擎
 ├── test_forward_message.py    # 合并转发、失败回退
+├── test_group_dossier.py      # 群档案标准 JSON 与群记忆 Schema
+├── test_help_tool.py          # 帮助目录与分类帮助
+├── test_history_backfill.py   # 冷启动历史回填
+├── test_humanize_prompt.py    # 活人感与画像上下文注入
+├── test_long_term_memory.py   # 长期记忆
+├── test_message_queue_isolation.py # 消息队列按群隔离与串行处理
+├── test_message_queue_models.py # 消息队列模型
+├── test_message_splitter.py   # 智能分句、断句约束、延迟计算
+├── test_paths.py              # 路径解析
+├── test_persona_commands.py   # 人设管理命令
+├── test_persona_instance.py   # 人设按实例隔离
+├── test_pipeline.py           # 消息管线
 ├── test_private_command.py    # 私聊命令通道、群作用域拒绝
+├── test_profile_command_lookup.py # 画像命令目标解析（QQ号/昵称/@）
+├── test_profile_refresher.py  # 画像后台整理
+├── test_qq_web.py             # QQ 消息收发页工具
+├── test_search_tool.py        # 搜索工具（浏览器渲染）
+├── test_style_migration.py    # 风格数据迁移到用户画像
 ├── test_tool_groups.py        # 工具群归组、可用性收紧
-├── test_persona_manager.py    # 人设创建/切换/绑定/查询
-├── test_run_qq.py             # 启动流程、全局对象初始化
-├── test_service.py            # service.process_message() 编排
-├── test_style_learner.py      # 风格学习、特征分析
-├── test_tools_search.py       # 搜索工具、AI 总结、ToolRegistry 集成
-└── test_user_profile.py       # 用户画像、活跃度、情感历史
+├── test_user_dossier.py       # 群友档案标准 JSON 与 Schema
+├── test_user_profile.py       # 用户画像 / 群友档案
+├── test_version.py            # 版本一致性
+└── test_working_memory.py     # 工作记忆
 ```
 
 ## 运行测试
@@ -45,27 +53,14 @@ python -m pytest tests/ -v
 python -m pytest tests/ -q
 
 # 运行指定文件
-python -m pytest tests/test_decision_engine.py -v
+python -m pytest tests/test_decision.py -v
 
 # 运行指定测试类/方法
-python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel -v
-python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_evaluate_reply_at_bot -v
+python -m pytest tests/test_activity.py -v
+python -m pytest tests/test_activity.py::test_high_activity_raises_probability_and_lowers_threshold -v
 ```
 
 ## 测试覆盖范围
-
-### 决策引擎 (`test_decision_engine.py`)
-
-- 决策流水线初始化与统计
-- 模式检查（active / passive / unrestricted）
-- `@bot` 与回复机器人概率提升
-- `force_reply` 在 passive 模式下的行为
-- 停止词识别（intent=stop）
-- 问题意图检测
-- 私聊与群聊概率对比
-- 无判定模式直接回复
-- 回复决策模型（Logit + Sigmoid）
-- `MessageContext` 构建
 
 ### 自主活跃度 (`test_activity.py`)
 
@@ -76,125 +71,118 @@ python -m pytest tests/test_decision_engine.py::TestReplyDecisionModel::test_eva
 - 决策接线：高活跃抬高概率并下移阈值、低活跃反之、私聊与被动模式不受影响
 - 落盘持久化
 
-### 消息队列 (`test_message_queue.py`)
+### 合并转发 (`test_forward_message.py`)
 
-- `QueuedMessage` / `MergedMessage` 数据类
-- 快速路径（@bot / 回复机器人跳过合并）
-- 图片消息携带
-- 不同群组隔离
-- 消息合并与去重
-- 合并上下文注入
+- 长文本按行切分为多个 node 节点
+- 短文本单节点发送
+- 空正文与缺少 API / 群号时安全返回
+- 协议端不支持 `send_forward_msg` 时回退普通发送
+- 群总结成功与失败路径
 
-### 历史管理 (`test_history_manager.py`)
+### 冷启动历史回填 (`test_history_backfill.py`)
 
-- 添加消息（学习端 / 回复端）
-- 获取最近历史
-- 清除历史记录
-- 不同用户隔离
-- 存储统计
-
-### 人设管理 (`test_persona_manager.py`)
-
-- 获取默认人设
-- 人设列表查询
-- 切换全局人设
-- 绑定群组人设
-
-### 风格学习 (`test_style_learner.py`)
-
-- 分析消息风格特征
-- 生成模仿风格
-- 风格报告查询
-- 清除风格数据
-
-### 用户画像 (`test_user_profile.py`)
-
-- 用户统计信息
-- 活跃度追踪
-- 情感历史分析
-- TOP 用户排行
-
-### 群组模式 (`test_group_mode.py`)
-
-- 群组模式配置
-- 模式切换
-- 全局/本群模式管理
-
-### AI Bot (`test_ai_bot.py`)
-
-- Bot 初始化
-- 多 Provider 调用
-- 失败自动回退
-- 重试逻辑
-
-### 搜索工具 (`test_tools_search.py`)
-
-- 工具元信息
-- API 模式搜索
-- 浏览器模式搜索
-- AI 智能总结
-- ToolRegistry 集成
-
-### 消息处理 (`test_message_handler.py`)
-
-- 文本提取
-- 图片识别
-- @ 信息解析
-- 回复引用提取
-
-### 启动流程 (`test_run_qq.py`)
-
-- 全局对象初始化
-- 配置加载
-- 模块注册
-
-### 服务编排 (`test_service.py`)
-
-- `process_message()` 完整流程
-- 学习阶段
-- 决策阶段
-- 生成阶段
-- 发送阶段
+- 首见群时拉取最近 20 条消息补齐上下文
+- 本地已有对话流时跳过
+- 每群每进程只回填一次
+- 协议端异常静默跳过
+- `raw_message` 与消息段文本提取
 
 ### 智能分句 (`test_message_splitter.py`)
 
-- 规则断句不增删任何字符（含 URL / 行内代码保护）
-- 短回复不拆分、空文本返回空列表
-- `message_split.enabled=false` 时原样整段返回
-- `max_segments` 上限生效
-- 打字延迟按段长计算且受 `delay_cap` 裁剪
-
-### 冷启动回填 (`test_history_backfill.py`)
-
-- 本地无上下文时从协议端拉最近消息写入对话流
-- 机器人自己的消息、空文本消息被跳过
-- 本地已有上下文时不触发回填
-- 每个群每进程只回填一次
-- 协议端接口异常时静默跳过
-
-### 合并转发 (`test_forward_message.py`)
-
-- 长文本按行切块，生成多个转发节点
-- 短文本单节点、空正文直接跳过
-- Bot API 缺失 / 群号缺失时返回 False
-- 协议端转发失败时回退普通发送（保留原总结内容）
+- 规则断句不增删字符
+- URL 与代码片段不被切断
+- 短回复不拆分、关闭时原样返回
+- `max_segments` 上限
+- 空文本与打字延迟钳制
 
 ### 私聊命令通道 (`test_private_command.py`)
 
-- 命令回复按会话类型路由（群消息 / 私聊消息）
-- `group_scoped` 命令在私聊被拒绝并私聊回执
-- `admin_only` 命令对非管理员在私聊被拒绝
-- `private_user_id` 透传到 `**kwargs` handler
-- 管理员免白名单即可执行命令，且不再进入 AI 对话
-- 非管理员且不在白名单的私聊消息被静默忽略
+- 命令按群聊 / 私聊会话路由回复
+- 群作用域命令在私聊被拒绝
+- 管理员命令权限校验
+- `private_user_id` 透传给处理器
+- 私聊先执行命令、再走 AI
 
-### 工具群与可用性 (`test_tool_groups.py`)
+### 工具群归组 (`test_tool_groups.py`)
 
-- 按 tools/ 子目录归组（`get_groups` / `get_by_group`）
-- `enabled_tools` 白名单限制 `get_all_tools` 与调度
-- 禁用工具 / 禁用分类在调度时返回"工具不可用"
-- `requires_group_id` 工具在私聊返回"该工具仅限群聊使用。"
-- 中文裸词别名仍可直接触发工具
+- 按 `tools/` 子目录归组
+- 组内注册顺序
+- `enabled_tools` 白名单
+- 禁用工具 / 分类的调度拦截
+- 群聊限定工具在私聊被拒绝
+- `/` 前缀入口（裸词不再触发）
+
+### 决策引擎 (`test_decision.py`)
+
+- 决策流水线初始化与统计
+- 模式检查（active / passive / unrestricted）
+- `@bot` 与回复机器人概率提升
+- 停止词识别（intent=stop）
+- 问题意图检测
+- 私聊与群聊概率对比
+- 无判定模式直接回复
+- 回复决策模型（Logit + Sigmoid）
+
+### 消息队列按群隔离 (`test_message_queue_isolation.py`)
+
+- 各群消息队列互不影响
+- 同群批次串行、跨群并行：先提交的批次未完成时，后提交的同群批次不抢跑
+
+### 消息管线 (`test_pipeline.py`)
+
+- Stage 顺序与短路
+- 消息上下文构建
+- 异常不中断管线
+
+### 画像与群友档案
+
+- `test_user_dossier.py`：档案 / 画像 / 长期记忆 Schema 校验、构建与命令输出、工具 JSON 格式
+- `test_group_dossier.py`：群档案 Schema、未知群无数据、群记忆文件校验
+- `test_user_profile.py`：昵称观察与持久化、画像 prompt 注入、昵称标签、检索与列表
+- `test_profile_command_lookup.py`：`/画像` 按 QQ 号 / 昵称 / @ 解析，重名返回候选
+- `test_profile_refresher.py`：JSON 解析变体、合并消息按发言人归属、校验合并、按群节流
+
+### 风格迁移 (`test_style_migration.py`)
+
+- 风格写入 `profile.style`
+- 旧 `style.json` 批量迁移与懒迁移
+- 已有画像数据不被覆盖
+- `/清除风格` 同步清空画像与旧文件
+
+### 活人感上下文 (`test_humanize_prompt.py`)
+
+- 场景 / 记忆 / 档案使用规则注入
+- 相关群友画像注入
+- 明确自述写入画像标签
+
+### 人设管理命令 (`test_persona_commands.py`)
+
+- 人设列表用法提示与绑定展示
+- 群内默认显示本群生效人设
+- 带空格显示名切换并持久化实例人设
+- 按显示名绑定与解绑
+
+### 工具
+
+- `test_help_tool.py`：帮助总览与三类分区、管理帮助权限校验、无斜杠前缀归一
+- `test_search_tool.py`：引擎全为浏览器渲染、跳转链接还原、参数校验与钳制、引擎回退、AI 摘要失败降级
+- `test_qq_web.py`：默认端口、事件与历史归一化、端到端收发、工具启停
+
+### 记忆系统
+
+- `test_long_term_memory.py`：作用域隔离、关键词召回、时间衰减
+- `test_working_memory.py`：群聊窗口注意力、未接住提问
+
+### 多实例与数据隔离
+
+- `test_adapter_config.py`：后端选择、多实例 `active_instance`
+- `test_data_scope.py`：业务数据按账号隔离
+- `test_paths.py`：路径解析与环境变量覆盖
+- `test_persona_instance.py`：人设按实例记忆与恢复
+
+### 版本
+
+- `test_version.py`：`joha.__version__` 与包版本一致性
 
 ## 测试设计原则
 

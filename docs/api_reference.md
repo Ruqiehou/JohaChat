@@ -1,15 +1,15 @@
 # Joha 核心 API 参考
 
-## 1. MessageClient
+## 1. OneBotAdapter
 
-路径: `joha.adapter.message_client.MessageClient`（也通过 `joha.adapter.MessageClient` 导出）
+路径: `joha.adapter.onebot_adapter.OneBotAdapter`（也通过 `joha.adapter.OneBotAdapter` 导出）
 
-WebSocket 消息客户端入口类（封装层），负责事件注册与路由。
+OneBot 11 适配器入口，负责 WebSocket 连接、事件注册与路由。
 
 ```python
-from joha.adapter import MessageClient
+from joha.adapter import OneBotAdapter
 
-client = MessageClient(
+adapter = OneBotAdapter(
     ws_url="ws://127.0.0.1:3002",
     access_token="",
 )
@@ -28,29 +28,29 @@ client = MessageClient(
 
 | 方法 | 参数 | 说明 |
 |------|------|------|
-| `start(debug=False)` | bool | 启动消息客户端（便捷方法，兼容已有事件循环） |
+| `start(debug=False)` | bool | 启动适配器（便捷方法，兼容已有事件循环） |
 | `run_frontend(debug=False)` | bool | 运行事件循环入口（async） |
 | `run()` | — | 一键启动：从 connection.yaml 读取配置并运行（classmethod） |
-| `set_tick_handler(handler)` | async 无参回调 | 设置主循环 tick 回调（后台周期任务，如清理过期队列） |
 
 ### 属性
 
 | 属性 | 类型 | 说明 |
 |------|------|------|
 | `api` | `BotAPI` | 消息发送 API 实例 |
+| `client` | `OneBotClient` | 底层 OneBot 客户端 |
 
 ---
 
 ## 2. BotAPI
 
-路径: `joha.adapter.protocol.api.BotAPI`
+路径: `joha.adapter.transport.api.BotAPI`
 
-OneBot 协议 API 封装（协议层），对 `NapCatClient.call_api()` 做语义化封装。
+OneBot 协议 API 封装（传输层），对 `OneBotClient.call_api()` 做语义化封装。
 
 ```python
-api = bot.api
+api = adapter.api
 # 或
-from joha.adapter.protocol import BotAPI
+from joha.adapter.transport import BotAPI
 ```
 
 ### 消息发送
@@ -143,7 +143,7 @@ from joha.adapter.protocol import BotAPI
 消息处理入口。
 
 ```python
-from joha.engine.message_handler import message_handler, process_merged_message
+from joha.engine.message_handler import message_handler
 
 await message_handler.process_group_message(event, api)
 ```
@@ -152,21 +152,20 @@ await message_handler.process_group_message(event, api)
 
 | 函数 | 参数 | 说明 |
 |------|------|------|
-| `MessageHandler.process_group_message(event, api)` | `GroupMessageEvent`, `BotAPI` | 处理群消息的完整流程（提取 → 命令 → 队列合并） |
-| `process_merged_message(merged_msg, api)` | `MergedMessage`, `BotAPI` | 处理合并后的消息（生成回复 + 发送） |
+| `MessageHandler.process_group_message(event, api)` | `GroupMessageEvent`, `BotAPI` | 处理群消息的完整流程（提取 → 命令 → 队列合并 → 管线 → 发送） |
 
 ---
 
-## 5. MessageService
+## 5. MessageEngine
 
-路径: `joha.engine.service.MessageService`
+路径: `joha.engine.service.MessageEngine`
 
 核心业务编排（学习 → 决策 → 生成）。
 
 ```python
-from joha.engine.service import message_service
+from joha.engine.service import message_engine
 
-response = await message_service.process_message(
+response = await message_engine.process_message(
     userid="123456",
     message="你好",
     group_id="7890",
@@ -194,15 +193,15 @@ response = await message_service.process_message(
 
 ## 6. DecisionEngine
 
-路径: `joha.decision.decision_engine.DecisionEngine`
+路径: `joha.decision.decision_engine.DecisionPipeline`
 
 回复决策总控（总分架构的"总"）。
 
 ```python
-from joha.decision import get_decision_engine
+from joha.decision import get_decision_pipeline
 
-engine = get_decision_engine()
-result = engine.process(
+pipeline = get_decision_pipeline()
+result = pipeline.process(
     text="你好",
     user_id="123456",
     group_id="7890",
@@ -217,7 +216,7 @@ result = engine.process(
 |------|------|------|------|
 | `process(text, user_id, group_id="", is_at_bot=False, reply_to_bot=False, is_pure_media=False, is_private=False, group_mode="passive", force_reply=False, **kwargs)` | 消息与上下文 | `EngineResult` | 完整决策流水线（对外仅暴露此入口） |
 
-> 引擎内部维护调用/回复/跳过统计；面向外部的运行统计请使用 `joha.engine.service.message_service.get_stats()`。
+> 引擎内部维护调用/回复/跳过统计；面向外部的运行统计请使用 `joha.engine.service.message_engine.get_stats()`。
 
 ### EngineResult 主要字段
 
@@ -232,19 +231,16 @@ result = engine.process(
 
 ## 7. ReplyConfig
 
-路径: `joha.decision.reply_decision.reply_cfg`
+路径: `joha.decision.reply_config.reply_cfg`
 
-决策配置单例（内联在 `reply_decision.py`，懒加载自 `config/reply_decision.json`）。
+决策配置单例（懒加载自 `config/reply_decision.json`，按文件 mtime 热更新）。
 
 ```python
-from joha.decision.reply_decision import reply_cfg
+from joha.decision.reply_config import reply_cfg
 
 # 访问配置项
 threshold = reply_cfg.thresholds["group"]
-weights = reply_cfg.feedback_weights
-
-# 热重载
-reply_cfg.reload()
+weights = reply_cfg.weights
 ```
 
 ### 属性
@@ -444,12 +440,12 @@ cooldown_manager.record_reply(group_id, user_id)
 
 ## 14. GroupModeConfig
 
-路径: `joha.config.group_mode_config.GroupModeConfig`（单例 `group_mode_config`）
+路径: `joha.managers.group_mode.GroupModeConfig`（单例 `group_mode_config`）
 
 群组模式配置（JSON 持久化）。
 
 ```python
-from joha.config.group_mode_config import group_mode_config
+from joha.managers.group_mode import group_mode_config
 
 mode = group_mode_config.get_mode(group_id)  # "active" 或 "passive"
 group_mode_config.set_mode(group_id, "passive")
@@ -496,7 +492,7 @@ print(runtime_context.bot_uin)
 
 路径: `joha.runtime.tool_registry.ToolRegistry`
 
-工具注册表中台，实现 MCP 风格的自动发现、注册和调度。
+工具注册表中台，负责工具自动发现、注册和调度。
 
 ```python
 from joha.runtime.tool_registry import tool_registry, get_tool_registry
@@ -504,46 +500,34 @@ from joha.runtime.tool_registry import tool_registry, get_tool_registry
 # 自动发现
 tool_registry.auto_discover()
 
-# MCP 风格调用（命名参数）
-result = tool_registry.call_tool("search", {"query": "Python", "num_results": 2})
+# 按工具名调度（参数字典）
+result = await tool_registry.dispatch_tool("search", {"query": "Python"}, group_id="123")
 
-# 传统风格调用（字符串参数）
-result = tool_registry.dispatch("search", "Python")
+# 按命令调度（支持 /命令 与别名）
+result = await tool_registry.dispatch("/search Python", group_id="123")
 
-# 获取所有工具的 MCP schema 列表
-tools = tool_registry.list_tools()
+# 获取所有工具的 schema 描述
+tools = tool_registry.get_all_tools()
 ```
 
 ### 方法
 
 | 方法 | 签名 | 说明 |
 |------|------|------|
-| `auto_discover()` | `() -> int` | 扫描 `tools/` 目录，自动发现 JSON 描述符 + Python 实现 |
-| `call_tool()` | `(name: str, arguments: dict | None) -> Any` | MCP 风格调用，参数 JSON Schema 校验 |
-| `list_tools()` | `() -> list[dict]` | 输出所有工具的 MCP schema 列表（name, description, arguments） |
-| `dispatch()` | `(cmd: str, args: str) -> str | None` | 传统字符串参数风格调度 |
+| `auto_discover()` | `() -> int` | 扫描 `tools/` 目录，自动发现各子目录导出的 `Tool` |
+| `dispatch()` | `async (cmd: str, args: str, user_id="", images=None, group_id=None) -> str | None` | 按 `/命令` 或别名调度 |
+| `dispatch_tool()` | `async (name: str, arguments: dict, group_id=None, ...) -> str | None` | 按工具名 + 参数字典调度 |
+| `get_all_tools()` | `() -> dict[str, Tool]` | 当前可用工具（已按白名单/分类过滤） |
+| `get_groups()` | `() -> dict[str, list[str]]` | 按工具群（子目录）归组 |
+| `get_by_group()` | `(group: str) -> list[Tool]` | 获取某工具群下的全部工具 |
 | `get_tool_descriptions()` | `() -> str` | 生成 AI system prompt 工具描述 |
-| `get_help_text()` | `() -> str` | 生成用户帮助文本 |
-| `has_tool()` | `(name_or_alias: str) -> bool` | 检查工具是否已注册 |
 | `get_tool_names()` | `() -> list[str]` | 返回所有工具名列表 |
 
-### MCP 工具输出格式 (`list_tools()`)
+### 工具描述格式 (`get_tool_descriptions()`)
 
-```json
-[
-  {
-    "name": "search",
-    "description": "Search the internet for real-time information...",
-    "arguments": {
-      "type": "object",
-      "properties": {
-        "query": {"type": "string", "description": "..."},
-        "num_results": {"type": "integer", "description": "...", "default": 5}
-      },
-      "required": ["query"]
-    }
-  }
-]
+```text
+- /search, /sr (query): 联网搜索并总结
+- /webpage, /wp (url): 抓取网页内容
 ```
 
 ---

@@ -39,7 +39,7 @@ Joha 采用**分层 + 事件驱动**的架构设计，从上到下分为：
   → MessageHandler 提取文本
   → CommandHandler 识别 /search
   → tool_registry.call_tool("search", {"query": "Python"})
-      ├─ 加载 joha/tools/search/tool.json 校验参数
+      ├─ 加载 joha/tools/search/ 下的工具定义并校验参数
       ├─ 调用 search/tool.py: execute(query="Python")
       └─ 返回结果 → 发送到群
 ```
@@ -67,25 +67,27 @@ tools_schema = tool_registry.list_tools()
 
 ### 2.1 适配层 (joha.adapter)
 
-负责与外部消息平台（NapCat / SnowLuma 等 OneBot 后端）建立和维护连接，内部按职责拆分为三层：
+负责与外部消息平台（NapCat / SnowLuma 等 OneBot 后端）建立和维护连接，内部按职责拆分为传输层与协议层：
 
 | 子层 | 文件 | 职责 |
 |------|------|------|
-| 传输层 | `transport/client.py` | NapCatClient：WebSocket 连接管理、消息收发、通用 `call_api()` |
-| 传输层 | `transport/interfaces.py` | 传输层接口定义（IClient 等） |
-| 协议层 | `protocol/api.py` | BotAPI：OneBot 协议 API 的高层封装 |
+| 入口 | `onebot_adapter.py` | `OneBotAdapter`：连接生命周期、事件注册与路由 |
+| 后端注册 | `backends.py` | `BackendSpec` / `BACKENDS`：NapCat / SnowLuma 元信息 |
+| 配置 | `adapter_config.py` | `connection.yaml` 读取、后端选择、日志初始化 |
+| 传输层 | `transport/client.py` | `OneBotClient`：WebSocket 连接管理、消息收发、通用 `call_api()` |
+| 传输层 | `transport/connection.py` | 连接、收发循环、echo 回调与重连 |
+| 传输层 | `transport/api.py` | `BotAPI`：OneBot 协议 API 的高层封装 |
+| 传输层 | `transport/api_methods.py` | 具体 send/get/set API 实现 |
 | 协议层 | `protocol/events.py` | 群消息、私聊、通知、请求等事件数据模型 |
-| 协议层 | `protocol/message_segment.py` | MessageSegment 消息段构建器 |
+| 协议层 | `protocol/interfaces.py` | 协议接口与消息段类型 |
 | 协议层 | `protocol/event_bus.py` / `event_dispatcher.py` | 内部事件总线与分发器 |
 | 协议层 | `protocol/emoji_map.py` | QQ 表情 ID 与文字映射 |
-| 兼容层 | `core/` | 统一 re-export transport + protocol，保持旧导入路径可用 |
-| 封装层 | `message_client.py` | MessageClient：事件注册、路由、生命周期管理 |
-| 配置 | `config.py` | YAML 连接配置读取、日志系统 |
-| 连接配置 | `connection.yaml` | WebSocket 地址、QQ 号等 |
+| 消息段 | `transport/segment.py` | `MessageSegment` 消息段构建器 |
+| 连接配置 | `config/connection.yaml` | WebSocket 地址、Token 等 |
 
 **关键类：**
-- `MessageClient`: 入口类，负责事件注册（装饰器模式）和生命周期管理
-- `NapCatClient`: 底层 WebSocket 连接管理（纯传输层，不感知协议语义）
+- `OneBotAdapter`: 入口类，负责事件注册（装饰器模式）和生命周期管理
+- `OneBotClient`: 底层 WebSocket 连接管理（纯传输层，不感知协议语义）
 - `GroupMessageEvent`: 群消息事件模型
 - `BotAPI`: OneBot 协议 API 封装
 
@@ -97,8 +99,11 @@ tools_schema = tool_registry.list_tools()
 
 | 模块 | 文件 | 职责 |
 |------|------|------|
-| 消息处理器 | `message_handler.py` | 消息接收、@/回复检测、队列合并调度 |
+| 消息处理器 | `message_handler.py` | 消息接收、@/回复检测、命令处理、队列合并、发送回复 |
 | 业务服务 | `service.py` | 核心编排：学习 → 决策 → 生成的完整流水线 |
+| 私聊服务 | `private_chat.py` | 白名单私聊，命令优先于 AI 对话 |
+| 队列定时器 | `queue_processor.py` | 处理过期合并队列 |
+| 学习服务 | `learning_service.py` | 历史、风格、画像写入 |
 
 **messaging/** — 消息组装与队列：
 
@@ -107,24 +112,26 @@ tools_schema = tool_registry.list_tools()
 | 消息构建器 | `message_builder.py` | LLM 上下文组装（人设、历史、记忆、工具） |
 | 消息队列 | `message_queue/`（manager + models） | 短时间多条消息合并，减少冗余回复 |
 | 智能分句 | `splitter.py` | 把整段回复拆成多条依次发送，模拟真人连发 |
-| 回复后处理 | `response_postprocessor.py` | 回复过滤、格式化 |
+| 消息管线 | `pipeline.py` | Stage 编排（学习 → 决策 → 视觉 → 生成 → 发送） |
+| 视觉服务 | `vision_service.py` | 图片转文字描述 |
 | 图片工具 | `image_utils.py` | 图片格式转换与处理 |
 
 **commands/** — 命令路由：
 
 | 模块 | 文件 | 职责 |
 |------|------|------|
-| 命令处理器 | `commands.py` | 斜杠命令解析与路由（含自然语言别名） |
+| 命令注册表 | `command_registry.py` | 命令注册、别名、群作用域与私聊路由 |
+| 命令处理 | `commands.py` | 斜杠命令解析与自然语言别名归一化 |
+| 命令集 | `commands_admin.py` / `commands_user.py` / `commands_persona.py` / `commands_model.py` | 管理 / 用户 / 人设 / 模型命令 |
 
 **runtime/** — 运行时状态：
 
 | 模块 | 文件 | 职责 |
 |------|------|------|
-| 运行时上下文 | `runtime_context.py` | 全局运行时状态（bot_uin 等） |
-| 工具注册 | `tool_registry.py` | 工具自动发现与注册 |
+| 运行时上下文 | `runtime_context.py` | 全局运行时状态（bot_uin、AppContext） |
+| 工具注册 | `tool_registry.py` | 工具自动发现、注册与调度 |
 | 热重载 | `hot_reload.py` | 开发时模块热重载 |
-
-其余原 core 模块移至 managers/：`persona_monitor.py`、`clean_history.py`。
+| 自检 | `startup_check.py` | 启动配置与连接检查 |
 
 ### 2.3 决策层 (joha.decision)
 
@@ -135,8 +142,8 @@ Joha 的核心亮点，负责判断机器人在什么场景下应该回复。
 | 决策引擎 | `decision_engine.py` | 总分架构的"总"，编排各子模块，入口 `process()` |
 | 回复决策 | `reply_decision.py` | Logit 累加 + Sigmoid 归一化计算回复概率（含配置懒加载） |
 | 意图分类 | `reply_decision.py` 内置规则 | 关键词/正则意图识别（chat / question 等），无独立文件 |
-| 命令解析 | `commands/commands.py` | 斜杠命令解析与路由（含自然语言别名） |
 | 群组状态 | `group_state.py` | 群活跃度追踪、消息频率统计、认可率 |
+| 自主活跃度 | `activity.py` | LLM 感知群况，自主调节 energy / talkativeness |
 | 冷却管理 | `cooldown.py` | 防刷屏，限制短时间连续回复（群级 + 用户级） |
 
 ### 2.4 AI 驱动层 (joha.ai)
@@ -155,26 +162,33 @@ Joha 的核心亮点，负责判断机器人在什么场景下应该回复。
 
 | 模块 | 文件 | 职责 |
 |------|------|------|
-| 人设管理 | `personas.py` | 多维度人设参数管理、多人设增删改查、群绑定 |
+| 人设管理 | `persona_manager.py` | 多维度人设参数管理、多人设增删改查、群绑定 |
 | 风格学习 | `style_learner.py` | 自动学习群成员说话风格 |
 | 历史记录 | `history_manager.py` | 聊天记录的增删查（只存用户消息） |
 | 群对话记忆 | `group_conversation.py` | 群短时对话上下文 |
 | 群长期记忆 | `group_memory.py` | 群跨会话长期记忆 |
 | 用户画像 | `user_profile.py` | 用户偏好和聊天习惯持久化 |
+| 画像整理 | `profile_refresher.py` | LLM 后台提炼人物速写/兴趣/性格/标签（按群节流） |
+| 群友档案 | `user_dossier.py` | 标准个人档案：画像 + 长期记忆 + 聊天风格 |
+| 群档案 | `group_dossier.py` | 标准群档案：群记忆 + 群长期记忆 + 模式 + 人设 + 状态 + 成员 |
 | 管理员系统 | `admin.py` | 权限分级、管理员增删查 |
 
 ### 2.6 工具层 (joha.tools)
 
-每个工具独立目录，采用 **MCP 风格 JSON 描述符 + Python 实现** 分离架构。
+> 每个工具子目录是一个「工具群」，可导出任意多个 `Tool`；`tool.json` 已由代码内 schema 取代。
 
 | 模块 | 文件 | 职责 |
 |------|------|------|
-| ToolRegistry 中台 | `joha.runtime.tool_registry` | 自动发现 JSON 描述符、Python 实现双注册；提供 MCP 风格 `call_tool()` / `list_tools()` 接口 |
-| `tool.json` | `joha/tools/<name>/tool.json` | MCP JSON Schema 描述符（接口定义 + 参数校验） |
-| `tool.py` | `joha/tools/<name>/tool.py` | `execute()` 函数（ToolRegistry 调度入口） |
-| `core.py` | `joha/tools/<name>/core.py` | 真实实现 |
-| 网络搜索 | `search/` | DuckDuckGo / Google / Bing + AI 总结 |
-| 网页抓取 | `webpage/` | URL 验证 + 内容抓取与清理 |
+| ToolRegistry 中台 | `joha.runtime.tool_registry` | 自动发现工具模块；提供 `dispatch()` / `dispatch_tool()` / `list_tools()` |
+| 工具定义 | `joha/tools/base.py` | `Tool` / `ToolResult` / `ToolPolicy` / `ToolContext` |
+| 工具执行 | `joha/tools/executor.py` | 统一执行器（超时、线程池、结果归一化） |
+| 网络搜索 | `tools/search/` | 无头浏览器搜索（Bing/百度/DuckDuckGo）+ AI 总结 |
+| 网页抓取 | `tools/webpage/` | URL 验证 + 内容抓取与清理 |
+| 群聊分析 | `tools/analysis/` | 词云、群总结（长文本合并转发） |
+| 群友档案 | `tools/user_profile/` | 按 QQ 号/昵称查询用户画像与长期记忆（只读） |
+| 群档案 | `tools/group_profile/` | 读取本群标准档案：群记忆、模式、人设、状态、成员（只读） |
+| QQ 消息页 | `tools/qq_web/` | 本地 `127.0.0.1:12345` 收发页，实时消息与发送/历史均走 SnowLuma |
+| 其他 | `tools/checkin`、`mail`、`qoder`、`screenshot`、`file_sender`、`self`、`token_stats`、`workspace` | 签到、邮件、编程助手、截图、文件、自省、用量、工作区 |
 
 ### 2.7 基础设施 (joha.config)
 
@@ -183,37 +197,37 @@ Joha 的核心亮点，负责判断机器人在什么场景下应该回复。
 | 模块 | 文件 | 职责 |
 |------|------|------|
 | 配置管理器 | `config_manager.py` | JSON 配置 + 多 Provider 管理 |
-| 群组模式 | `group_mode_config.py` | 逐群的 active/passive 模式持久化 |
+| 群组模式 | `managers/group_mode.py` | 逐群的 active/passive 模式持久化 |
 | 日志系统 | `logger.py` | 多级别日志、文件轮转、预定义记录器 |
-| 缓存系统 | `cache.py` | LRU 缓存、TTL 过期、函数结果缓存装饰器 |
 | 路径定义 | `paths.py` | 存储路径集中定义、运行时自动创建目录 |
+| 环境变量 | `envfile.py` | 零依赖 `.env` 加载 |
 
 ---
 
 ## 3. 数据流向
 
 ```
-NapCatQQ ──WebSocket──→ NapCatClient (传输层)
+NapCatQQ / SnowLuma ──WebSocket──→ OneBotClient (传输层)
                         ↓ 消息回调
-                        MessageClient (封装层)
-                        ↓ 事件路由
+                        OneBotAdapter (事件路由)
+                        ↓
                         MessageHandler
                         ↓
-            MessageService.process_message()
+            MessageEngine.process_message()
                     │
         ┌───────────┼───────────┐
         ↓           ↓           ↓
-   HistoryManager StyleLearner  DecisionEngine
+   LearningService  DecisionPipeline  GroupState
         │           │           │
         └───────────┴───────────┘
                     ↓
             MessageBuilder
                     ↓
-            Generator
+                AIBot / Generator
                     ↓
             BotAPI.send_group_message()
                     ↓
-            NapCatQQ ──→ 群聊
+            NapCatQQ / SnowLuma ──→ 群聊
 ```
 
 ---

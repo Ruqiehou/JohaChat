@@ -123,7 +123,7 @@ grep -i "connect\|websocket\|error" data/logs/joha.log
 
 ### 2.3 回复内容被截断
 
-检查 LLM 的 `max_tokens` 配置（`joha/ai/generator.py` 中 `generator.chat()` 的 `max_tokens` 参数，默认 1024）。
+检查 LLM 的 `max_tokens` 配置（`Joha/ai/generator.py` 中 `generator.chat()` 的 `max_tokens` 参数，默认 1024）。
 
 ---
 
@@ -280,7 +280,7 @@ print(f"内存占用: {process.memory_info().rss / 1024 / 1024:.2f} MB")
 
 ### 7.1 恢复损坏的配置
 
-如果 `config.json` 损坏，基于 `config.example.json` 重新创建：
+如果 `config.json` 损坏，基于 `config.example/config.json` 重新创建：
 
 ```bash
 cp config.example/config.json config/config.json

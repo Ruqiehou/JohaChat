@@ -20,11 +20,11 @@
 ### AI 回复质量不佳
 
 1. 检查 `config/config.json` 中的 Provider 配置
-2. 调整 `reply_decision.json` 中的概率阈值
+2. 调整 `config/reply_decision.json` 中的概率阈值
 
 ### 如何切换人设？
 
-使用 `/人设列表` 查看所有人设，`/切换人设 名称` 切换全局人设，`/绑定人设 [群号] 名称` 绑定特定群。
+使用 `/人设列表` 查看所有人设，`/切换人设 名称` 切换当前实例活跃人设，`/绑定人设 [群号] 名称` 绑定特定群（名称填 `解绑` 可解除绑定）。
 
 ### 如何切换模型？
 
@@ -32,7 +32,7 @@
 
 ### 消息合并不生效？
 
-检查 `config.json` 中 `message_queue.merge_window` 是否过小，以及 `skip_merge_on_at` 是否为 true（@bot 消息会跳过合并）。
+检查 `config/message_queue.json` 中 `merge_window` 是否过小，以及 `skip_merge_on_at` 是否为 true（@bot 消息会跳过合并）。
 
 ### 工具如何工作？
 

@@ -32,7 +32,7 @@ QQ 消息输入
 | `joha/managers/history_manager.py` | 历史记录：JSON 存储、按用户/群隔离 |
 | `joha/tools/base.py` | `Tool` / `ToolResult` / `ToolPolicy` 标准定义 |
 | `joha/tools/executor.py` | 工具执行器：从 `ToolRegistry` 调度执行 |
-| `joha/tools/search/tool.py` | 搜索工具：DuckDuckGo API + 浏览器提取 + AI 总结 |
+| `joha/tools/search/tool.py` | 搜索工具：全程浏览器搜索（Bing → 百度 → DuckDuckGo）+ AI 总结 |
 | `joha/tools/webpage/core.py` | 网页抓取：正文提取，失败回退截图 |
 | `joha/tools/self/tool.py` | 动态添加自定义工具，以及 runtime_info / list_tools / tool_info 只读自省工具 |
 | `joha/tools/self/core.py` | 动态工具生成与运行时自省查询逻辑 |
@@ -89,7 +89,7 @@ def my_handler(user_id="", query="", **kw):
 ## 数据持久化
 
 - 历史记录：`data/users/<qq>/history_learn.json`（学习）与 `history_reply.json`（回复）
-- 风格数据：`data/users/<qq>/style.json`
+- 风格数据：并入 `data/instances/<实例>/config/user_profiles.json` 的 `profile.style`（旧 `users/<qq>/style.json` 启动时自动迁移并备份为 `.migrated`）
 - 群聊记录：`data/conversations/group_<群号>.json`
 - 群组模式：`data/config/group_modes.json`
 - 用户画像：`data/config/user_profiles.json`

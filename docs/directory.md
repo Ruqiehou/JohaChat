@@ -6,24 +6,35 @@
 Joha/
 ├── run.py                     # 启动入口（OneBot 适配器 + AI Bot）
 ├── start_all.bat              # 启动器（仅启动 Joha）
+├── setup.py                   # 环境检查与步骤助手
+├── install_napcat.ps1         # NapCatQQ 安装脚本（Windows）
+├── CHANGELOG.md               # 更新日志
 ├── requirements.txt           # 依赖入口（透传 pyproject.toml）
 ├── pyproject.toml             # 项目元信息、依赖与构建配置
 ├── LICENSE                    # MIT 许可证
-├── .gitignore                 # 忽略 data/、缓存与本地密钥
+├── .gitignore                 # 忽略 data/、config/（含密钥）、res/picture/、缓存与本地密钥
 ├── .env                       # 本地密钥（不提交，自动加载）
 ├── docs/                      # 项目文档目录
 │   ├── README.md              #   项目入口与快速导航
 │   ├── getting-started.md     #   新手起步
 │   ├── user-guide.md          #   用户手册
 │   ├── admin-guide.md         #   管理员手册
+│   ├── admin-commands-report.md # 管理员命令报告
 │   ├── developer-guide.md     #   开发者指南
 │   ├── modules.md             #   模块详解
 │   ├── configuration.md       #   配置参考
 │   ├── testing.md             #   测试体系
 │   ├── directory.md           #   目录结构（本文件）
-│   └── faq.md                 #   常见问题
+│   ├── faq.md                 #   常见问题
+│   ├── api_reference.md       #   核心 API 参考
+│   ├── architecture.md        #   架构设计
+│   ├── deployment.md          #   部署运维
+│   ├── development.md         #   二次开发指南
+│   └── troubleshooting.md     #   故障排查
 ├── tests/                     # 测试套件
 ├── joha/                      # 核心框架
+├── config.example/            # 配置模板（脱敏，入库）
+├── config/                    # 运行时配置（独立于代码包，不入库）
 ├── res/                       # 静态资源（表情包图片）
 └── data/                      # 运行时数据（JSON 持久化，自动生成）
 ```
@@ -43,9 +54,9 @@ joha/
 ├── managers/                 # 数据管理
 ├── commands/                 # 命令系统
 ├── runtime/                  # 运行时支撑
-├── tools/                    # 工具模块（每个子目录是一个「工具群」，可导出多个 Tool）
-├── memory/                   # 分层记忆（长期事实 / 工作注意力）
-├── config/                   # 配置加载代码（配置正文在项目根 config/）
+├── tools/                    # 工具模块
+├── schemas/                  # 标准 JSON Schema（群友档案 / 画像 / 长期记忆）
+├── config/                   # 配置与日志
 └── utils/                    # 通用工具函数
 ```
 
@@ -69,6 +80,7 @@ joha/adapter/
 ├── onebot_adapter.py         # OneBot 协议适配器（事件注册、连接生命周期）
 ├── backends.py               # 后端注册表（NapCat / SnowLuma）
 ├── adapter_config.py         # 适配器配置与日志初始化
+├── connection.yaml           # 各后端 WebSocket 连接配置
 ├── protocol/                 # 协议定义
 │   ├── __init__.py
 │   ├── events.py             # 事件数据类（GroupMessageEvent 等）
@@ -114,7 +126,6 @@ joha/messaging/
 │   ├── merger.py             # LLM 合并判断与合并文本生成
 │   └── manager.py            # MessageQueueManager（多用户子队列 + 超时处理）
 ├── message_builder.py        # 消息构建器（组装 LLM 上下文）
-├── splitter.py               # 智能分句器（LLM 断句 + 规则兜底 + 打字延迟）
 ├── image_utils.py            # 图片处理工具（提取、下载）
 └── vision_service.py         # 视觉服务（图片理解）
 ```
@@ -139,7 +150,7 @@ joha/runtime/
 ├── __init__.py
 ├── runtime_context.py        # 运行时上下文（全局对象容器）
 ├── runtime_info.py           # 运行时自我模型（身份 + 动态状态）
-├── tool_registry.py          # 工具注册中心（自动发现 tools/ 目录，按工具群归组）
+├── tool_registry.py          # 工具注册中心（自动发现 tools/ 目录）
 ├── tool_context.py           # 工具调用上下文
 ├── startup_check.py          # 启动检查（配置、依赖、目录）
 └── hot_reload.py             # 热重载（watchdog + importlib）
@@ -154,7 +165,7 @@ joha/decision/
 ├── reply_decision.py          # 回复决策模型（Logit 累加 + Sigmoid 概率化）
 ├── reply_config.py            # 决策配置加载（reply_decision.json）
 ├── group_state.py             # 群状态管理（消息速率、话题、活跃度）
-├── activity.py                # 自主活跃度（LLM 感知群况 → 调节 energy/talkativeness）
+├── activity.py                # 自主活跃度（LLM 感知群况 → 自主调 energy/talkativeness）
 └── cooldown.py                # 冷却管理（回复冷却、用户频率限制）
 ```
 
@@ -166,6 +177,9 @@ joha/managers/
 ├── persona_manager.py         # 人设管理（创建/切换/绑定/查询）
 ├── style_learner.py           # 风格学习（特征分析、风格模仿、报告）
 ├── user_profile.py            # 用户画像（活跃度、情感历史、趋势）
+├── user_dossier.py            # 群友个人档案（标准 JSON）
+├── profile_refresher.py       # 画像后台 LLM 整理（人物速写/标签）
+├── group_dossier.py           # 群档案（标准 JSON）
 ├── history_manager.py         # 历史记录（JSON 存储、按用户/群隔离）
 ├── group_mode.py              # 群组模式管理（active/passive/unrestricted）
 ├── group_conversation.py      # 群对话管理（话题、活跃度）
@@ -173,9 +187,11 @@ joha/managers/
 ├── admin.py                   # 管理员管理（列表、添加、删除）
 ```
 
-> 人设注册表为 `config/persona_registry.json`；各人设正文 `<id>.json` 存放在 `config/personas/<实例>/`
+> 人设注册表为 `config/persona_registry.json`；各人设正文按实例存放在 `config/personas/<实例>/<id>.json`
 
 ## joha/tools/ — 工具模块
+
+> 每个子目录是一个「工具群」，一个工具群可包含任意多个工具（如 `self/`、`analysis/`）。
 
 ```
 joha/tools/
@@ -186,7 +202,7 @@ joha/tools/
 ├── search/                    # 搜索工具
 │   ├── __init__.py
 │   ├── tool.py                # 工具入口（Tool 定义）
-│   └── core.py                # 搜索核心逻辑（API / 浏览器 + AI 总结）
+│   └── core.py                # 搜索核心逻辑（Playwright 渲染 + DOM 提取 + AI 总结）
 ├── webpage/                   # 网页抓取工具
 │   ├── __init__.py
 │   ├── tool.py                # 工具入口
@@ -199,21 +215,43 @@ joha/tools/
 │   ├── __init__.py
 │   ├── tool.py                # 工具入口
 │   └── core.py                # 词云生成、群总结
+├── user_profile/              # 群友档案工具（画像查询，只读）
+│   ├── __init__.py
+│   ├── tool.py                # 工具入口
+│   └── core.py                # 画像 + 长期记忆拼装与搜索
+├── group_profile/             # 群档案工具（本群档案读取，只读）
+│   ├── __init__.py
+│   ├── tool.py                # 工具入口
+│   └── core.py                # 群档案文本 / JSON 输出
+├── help/                      # 帮助工具（公共/管理/工具分类详情）
+│   ├── __init__.py
+│   ├── tool.py                # 工具入口
+│   └── core.py                # 帮助目录与内容渲染
+├── qq_web/                    # 本地 QQ 消息收发页（端口 12345，消息经 SnowLuma）
+│   ├── __init__.py
+│   ├── tool.py                # 工具入口
+│   ├── server.py              # aiohttp 服务 / WebSocket / OneBot API 桥接
+│   └── page.html              # 聊天页面
 ├── self/                      # 自写工具
     ├── tool.py                # add_tool 与只读自省工具
     └── core.py                # 工具生成与运行时查询逻辑
 ```
 
-## joha/memory/ — 分层记忆
+## joha/schemas/ — 标准 JSON Schema
 
 ```
-joha/memory/
+joha/schemas/
 ├── __init__.py
-├── long_term.py               # 长期事实记忆（作用域隔离 / 关键词召回 / 显式记忆提取）
-└── working_memory.py          # 工作记忆（群聊窗口注意力 / 未接住提问）
+├── loader.py                     # Schema 加载与校验通用工具
+├── user_dossier.schema.json      # 群友个人档案（统一标准 JSON）
+├── user_profile.schema.json      # 用户画像持久化记录
+├── long_term_item.schema.json    # 长期记忆单条记录
+├── long_term_store.schema.json   # 长期记忆存储文件
+├── group_dossier.schema.json     # 群档案（统一标准 JSON）
+└── group_memory.schema.json      # 群聊记忆记录
 ```
 
-## joha/config/ — 配置加载代码
+## joha/config/ — 配置管理代码
 
 ```
 joha/config/
@@ -221,21 +259,25 @@ joha/config/
 ├── config_manager.py          # 配置管理器（热加载、Provider 管理）
 ├── envfile.py                 # .env 加载器
 ├── logger.py                  # 日志系统（控制台 + 文件 + 终端输出）
-├── paths.py                   # 路径常量（PROJECT_ROOT / RUNTIME_CONFIG_DIR / LOG_DIR 等）
+└── paths.py                   # 路径常量（project root、runtime config、storage）
 ```
 
-## config/ — 运行时配置（不入库，模板见 config.example/）
+## config/ — 运行时配置（独立于代码包，已被 .gitignore 忽略）
 
 ```
 config/
-├── config.json                # AI Provider / LLM 配置
-├── connection.yaml            # 各后端 WebSocket 连接配置（含凭据）
+├── config.json                # LLM 核心配置（chat-llm / vl-llm）
+├── message_queue.json         # 消息队列合并参数
+├── message_split.json         # 智能分句与打字延迟
+├── profile_refresh.json       # 画像后台整理节流参数
+├── bot.json                   # 机器人全局模式
+├── tool_config.json           # 工具开关、工具选择策略
 ├── admin_config.json          # 管理员配置
 ├── private_chat.json          # 私聊白名单
 ├── reply_decision.json        # 决策引擎参数配置
-├── tool_config.json           # 工具开关
-├── persona_registry.json      # 人设注册表
-└── personas/<实例>/<id>.json   # 人设正文（按账号隔离）
+├── connection.yaml            # OneBot 后端连接配置
+├── persona_registry.json      # 人设注册表（跨实例共享）
+└── personas/                  # 人设正文，按实例分子目录 <实例>/<id>.json
 ```
 
 ## joha/utils/ — 工具函数
@@ -251,22 +293,34 @@ joha/utils/
 
 ```
 tests/
-├── __init__.py
-├── conftest.py                # 全局 fixtures（事件循环、模块隔离）
-├── pytest.ini                 # pytest 配置（asyncio_mode、测试路径）
-├── test_ai_bot.py             # AI Bot、Provider 回退、重试逻辑
-├── test_activity.py           # 自主活跃度（平滑、衰减、pin/off、决策接线）
-├── test_decision_engine.py    # 决策流水线、回复概率、意图识别
-├── test_group_mode.py         # 群组模式管理
-├── test_history_manager.py    # 历史记录读写、存储统计
-├── test_message_handler.py    # 消息解析（文本/图片/@/回复）
-├── test_message_queue.py      # 消息队列、合并逻辑、快速路径
-├── test_persona_manager.py    # 人设创建/切换/绑定/查询
-├── test_run_qq.py             # 启动流程、全局对象初始化
-├── test_service.py            # service.process_message() 编排
-├── test_style_learner.py      # 风格学习、特征分析
-├── test_tools_search.py       # 搜索工具、AI 总结、ToolRegistry 集成
-└── test_user_profile.py       # 用户画像、活跃度、情感历史
+├── test_activity.py           # 自主活跃度
+├── test_adapter_config.py     # 适配器配置与多实例
+├── test_data_scope.py         # 数据隔离
+├── test_decision.py           # 决策引擎
+├── test_forward_message.py    # 合并转发、失败回退
+├── test_group_dossier.py      # 群档案标准 JSON 与群记忆 Schema
+├── test_help_tool.py          # 帮助目录与分类帮助
+├── test_history_backfill.py   # 冷启动历史回填
+├── test_humanize_prompt.py    # 活人感与画像上下文注入
+├── test_long_term_memory.py   # 长期记忆
+├── test_message_queue_isolation.py # 消息队列按群隔离与串行处理
+├── test_message_queue_models.py # 消息队列模型
+├── test_message_splitter.py   # 智能分句、断句约束、延迟计算
+├── test_paths.py              # 路径解析
+├── test_persona_commands.py   # 人设管理命令
+├── test_persona_instance.py   # 人设按实例隔离
+├── test_pipeline.py           # 消息管线
+├── test_private_command.py    # 私聊命令通道、群作用域拒绝
+├── test_profile_command_lookup.py # 画像命令目标解析（QQ号/昵称/@）
+├── test_profile_refresher.py  # 画像后台整理
+├── test_qq_web.py             # QQ 消息收发页工具
+├── test_search_tool.py        # 搜索工具（浏览器渲染）
+├── test_style_migration.py    # 风格数据迁移到用户画像
+├── test_tool_groups.py        # 工具群归组、可用性收紧
+├── test_user_dossier.py       # 群友档案标准 JSON 与 Schema
+├── test_user_profile.py       # 用户画像 / 群友档案
+├── test_version.py            # 版本一致性
+└── test_working_memory.py     # 工作记忆
 ```
 
 ## data/ — 运行时数据
@@ -282,13 +336,13 @@ data/
 │   │   │   ├── group_modes.json   #   群组模式
 │   │   │   └── user_profiles.json #   用户画像
 │   │   ├── state/             #     运行时状态（可重建）
-│   │   │   ├── activity.json      #   自主活跃度（每群 energy/talkativeness/心情）
 │   │   │   ├── cooldown.json      #   冷却数据
+│   │   │   ├── activity.json      #   自主活跃度（每群 energy/talkativeness/心情）
 │   │   │   └── group_states.json  #   群状态
 │   │   ├── users/<qq>/        #     用户资产
 │   │   │   ├── history_learn.json #   学习记录
 │   │   │   ├── history_reply.json #   回复记录
-│   │   │   └── style.json         #   风格特征
+│   │   │   └── style.json.migrated # 旧风格备份（已迁入用户画像 style）
 │   │   ├── conversations/     #     群聊记录
 │   │   ├── memory/            #     群长期记忆
 │   │   └── legacy/            #     旧版迁移来源
@@ -356,3 +410,4 @@ res/
 
 - 存放用于随机发送的表情包图片
 - `message_handler.py` 中随机选取发送
+- 体积较大且可自行替换，**不入版本库**（`.gitignore` 中已忽略 `/res/picture/`），部署时自行放置图片

@@ -13,7 +13,7 @@
 ```bash
 # 1. 克隆项目
 git clone <your-repo-url>
-cd JohaChat
+cd Joha
 
 # 2. 创建虚拟环境（推荐）
 python -m venv venv
@@ -25,6 +25,7 @@ pip install -r requirements.txt
 
 # 4. 复制配置文件
 cp config.example/config.json config/config.json
+cp config.example/*.json config/
 
 # 5. 编辑配置文件
 #    config/config.json      — 填入 API Key
@@ -39,13 +40,19 @@ python run.py
 ## 2. 项目结构速查
 
 ```
-JohaChat/
+Joha/
 ├── run.py                          # 统一启动入口
+├── setup.py                        # 环境检查与步骤助手
+├── install_napcat.ps1              # NapCatQQ 安装脚本（Windows）
 ├── requirements.txt                # Python 依赖
 ├── CHANGELOG.md                    # 更新日志
 │
 ├── config/                          # 运行时配置（不入库，模板见 config.example/）
-│   ├── config.json                 # AI Provider / LLM 配置
+│   ├── config.json                 # LLM 核心配置（chat-llm / vl-llm）
+│   ├── message_queue.json          # 消息队列合并参数
+│   ├── message_split.json          # 智能分句与打字延迟
+│   ├── profile_refresh.json        # 画像后台整理节流参数
+│   ├── bot.json                    # 机器人全局模式
 │   ├── connection.yaml             # OneBot 后端连接配置（含凭据）
 │   └── personas/<实例>/<id>.json    # 人设正文
 ├── config.example/                  # 配置模板（入库）
@@ -56,14 +63,17 @@ JohaChat/
 │   └── instances/<实例>/           # 按账号隔离的业务数据
 │
 ├── joha/                           # 核心代码包
-│   ├── adapter/                    # OneBot 适配层（transport/protocol/core，支持 napcat/snowluma）
-│   ├── core/                       # 编排入口层（扁平）
+│   ├── adapter/                    # OneBot 适配层（transport/protocol，支持 napcat/snowluma）
+│   ├── engine/                     # 应用编排层
+│   ├── messaging/                  # 消息处理层
+│   ├── commands/                   # 命令系统
+│   ├── runtime/                    # 运行时支撑
 │   ├── ai/                         # AI 驱动层
 │   ├── decision/                   # 决策大脑层
 │   ├── managers/                   # 数据管理层
+│   ├── memory/                     # 分层记忆
 │   ├── tools/                      # 工具层
-│   └── config/                     # 配置与基础设施（扁平）
-│       └── personas/               # 多人设目录（personas.json + 各人设 .txt）
+│   └── config/                     # 配置与基础设施
 │
 ├── tests/                          # 单元测试
 ├── docs/                           # 文档目录
@@ -74,26 +84,20 @@ JohaChat/
 
 ## 3. 添加新命令
 
-以添加 `/天气 <城市>` 命令为例：
-
-编辑 `joha/commands/commands.py`：
+命令系统基于注册表。以添加 `/天气 <城市>` 为例，编辑 `joha/commands/commands_user.py`：
 
 ```python
-async def handle_weather(cmd_args: str, event, api) -> str:
-    """处理 /天气 命令"""
-    city = cmd_args.strip()
+from joha.commands.command_registry import get_command_registry
+
+_registry = get_command_registry()
+
+
+@_registry.register("/天气", description="查询城市天气", category="general")
+async def cmd_weather(group_id: int, args: list, **kwargs):
+    city = args[1].strip() if len(args) >= 2 else ""
     if not city:
         return "请指定城市，例如：/天气 北京"
-    
-    weather_info = await fetch_weather(city)
-    return weather_info
-```
-
-在 `CommandHandler.handle_command()` 中注册分支：
-
-```python
-elif cmd == "/天气" and len(parts) >= 2:
-    response = await handle_weather(parts[1], msg_group_id, bot_api)
+    return await fetch_weather(city)
 ```
 
 添加自然语言别名（可选），编辑 `joha/commands/commands.py` 的 `FALLBACK_COMMAND_ALIASES`：
@@ -110,68 +114,48 @@ FALLBACK_COMMAND_ALIASES = {
 
 ## 4. 添加新工具
 
-工具系统使用 MCP 风格的 JSON 描述符 + Python 实现分离架构，ToolRegistry 自动发现。
+工具系统使用代码内 `Tool` 定义，ToolRegistry 自动扫描 `joha/tools/` 下各子目录并注册。
 
 ### 步骤
 
 1. 在 `joha/tools/` 下新建目录（如 `weather/`）
-2. 创建 `tool.json`（MCP 风格接口描述）：
-   ```json
-   {
-     "name": "weather",
-     "description": "查询指定城市的天气",
-     "aliases": ["天气", "w"],
-     "arguments": {
-       "type": "object",
-       "properties": {
-         "city": {
-           "type": "string",
-           "description": "城市名",
-           "examples": ["北京", "上海"]
-         }
-       },
-       "required": ["city"]
-     }
-   }
-   ```
-3. 创建 `tool.py`，导出 `execute()` 和 `TOOL_META`（向后兼容）：
+2. 创建 `tool.py`，导出 `TOOLS`（或单个 `Tool`）：
    ```python
-   """天气查询工具"""
+   from joha.tools.base import Tool, ToolPolicy, ToolResult
 
-   TOOL_META = {
-       "name": "weather",
-       "description": "查询指定城市的天气",
-       "parameters": {
-           "city": {"type": "str", "required": True, "description": "城市名"},
+   async def execute_weather(args: str = "", group_id: str = None, **kwargs):
+       city = (args or "").strip()
+       if not city:
+           return ToolResult(False, "请指定城市")
+       return ToolResult(True, f"{city}今天晴，25°C")
+
+   weather_tool = Tool(
+       name="weather",
+       description="查询指定城市的天气",
+       parameters={
+           "type": "object",
+           "properties": {"city": {"type": "string", "description": "城市名"}},
+           "required": ["city"],
        },
-       "aliases": ["天气", "w"],
-   }
+       handler=execute_weather,
+       policy=ToolPolicy(requires_group_id=True),
+       category="general",
+       aliases=["天气", "w"],
+   )
 
-   def execute(city: str) -> str:
-       return f"{city}今天晴，25°C"
+   TOOLS = [weather_tool]
    ```
+3. 可选：创建 `core.py` 放真实实现，`tool.py` 调用它
+4. 重启 Bot，ToolRegistry 自动发现
+5. 用户发 `/weather 北京` 或 `/天气 北京` 即可使用
 
-   > 注意：`execute()` 为**同步函数**，ToolRegistry 的 `call_tool()` 直接同步调用、不 await。
-4. 可选：创建 `core.py` 放真实实现，`tool.py` 调用它
-5. 重启 Bot，ToolRegistry 自动发现
-6. 用户直接发 `/weather 北京` 或 `/天气 北京` 即可使用
-
-### 旧式类风格（仍兼容）
-
-```python
-# joha/tools/weather/core.py
-class WeatherTool:
-    def query(self, city: str) -> str:
-        return f"{city}今天晴，25°C"
-```
-
-### 两者关系
+### 文件职责
 
 | 文件 | 是否必需 | 说明 |
 |------|---------|------|
-| `tool.json` | 推荐 | MCP 描述符（接口定义 + 参数校验） |
-| `tool.py` | 推荐 | `execute()` 函数（ToolRegistry 核心调度入口） |
+| `tool.py` | 必需 | `Tool` 定义与处理函数 |
 | `core.py` | 可选 | 真实实现，被 `tool.py` 调用 |
+| `__init__.py` | 可选 | 导出 `TOOLS` |
 
 ---
 
@@ -179,55 +163,40 @@ class WeatherTool:
 
 ### 5.1 连接配置
 
-`config/connection.yaml`：
+`config/connection.yaml`（首次部署从 `config.example/connection.yaml` 复制）：
 
 ```yaml
 # 选择 OneBot 后端：napcat / snowluma
-adapter: napcat
-
-napcat:
-  ws_url: ws://127.0.0.1:3002
-  access_token: ""
-  bot_uin: "你的机器人QQ号"
+adapter: snowluma
 
 snowluma:
-  ws_url: ws://127.0.0.1:3001
-  access_token: ""
-  bot_uin: "你的机器人QQ号"
-```
-
-可在 `run.py` 的 `RUN_CONNECT_CONFIG` 中覆盖：
-
-```python
-RUN_CONNECT_CONFIG = {
-    "ws_url": "ws://127.0.0.1:3002",  # 覆盖 YAML 配置
-    "access_token": "",
-    "bot_uin": "1234567890",
-    "debug": True,
-}
+  active_instance: main
+  instances:
+    main:
+      label: 主号
+      ws_uri: ws://localhost:3001
+      ws_token: 你的token
+      bt_uin: '你的QQ号'
+      persona: joha
 ```
 
 ### 5.2 机器人配置
 
-`config/config.json`：
+`config/config.json`（首次部署从 `config.example/config.json` 复制）：
 
 ```json
 {
-  "llm": {
+  "chat-llm": {
     "active_provider": "deepseek",
     "providers": [
       {
         "name": "deepseek",
-        "role": "chat",
-        "api_key": "sk-xxx",
+        "api_key": "${JOHA_DEEPSEEK_API_KEY}",
         "base_url": "https://api.deepseek.com/v1",
-        "model": "deepseek-v4-flash",
+        "model": "deepseek-flash",
         "default": true
       }
     ]
-  },
-  "admin": {
-    "admins": ["你的QQ号"]
   }
 }
 ```
@@ -264,18 +233,11 @@ python tests/run.py             # unittest 运行器
 ### 7.2 测试 WebSocket 连接
 
 ```python
-from joha.adapter import MessageClient
+from joha.runtime.runtime_context import get_bot_api
 
-client = MessageClient(
-    ws_url="ws://127.0.0.1:3002",
-    access_token="",
-)
-
-@client.on_group_message()
-async def handle(event):
-    print(f"收到消息: {event.message.plain_text}")
-
-client.start(debug=True)
+api = get_bot_api()
+if api is not None:
+    await api.send_group_message(group_id=123, message="测试")
 ```
 
 ### 7.3 测试 LLM 调用
@@ -297,13 +259,13 @@ asyncio.run(test())
 
 ## 8. 热重载
 
-开发时可启用模块热重载，监控 `joha/` 目录文件变化：
+开发时可启用模块热重载，监控 `Joha/` 目录文件变化：
 
 ```python
 from joha.runtime.hot_reload import hot_reloader
 
 hot_reloader.start()
-# 修改 joha/ 下的 .py 文件会自动重载
+# 修改 Joha/ 下的 .py 文件会自动重载
 hot_reloader.stop()
 ```
 
