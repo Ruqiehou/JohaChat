@@ -497,10 +497,37 @@ class PersonaManager:
             logger.error(f"切换失败：未知人设 '{name}'，可用: {list(self._personas.keys())}")
             return False
         self._active = resolved
+        # 多实例模式下同时记住当前实例的人设，重启/切实例后仍能恢复
+        if self._current_instance:
+            self._instance_persona[self._current_instance] = resolved
         self._cache.clear()
         self._save_registry()
         logger.info(f"已切换到人设: {resolved}")
         return True
+
+    def resolve_persona_name(self, name: str) -> str | None:
+        """公开的 id/显示名解析：返回注册表 id，未知返回 None。"""
+        return self._resolve_persona_name(name)
+
+    def get_persona_section_titles(self, persona_id: str) -> list[str]:
+        """读取人设正文 JSON 的小节标题（没有分段正文时返回空列表）。"""
+        path = self._persona_json_path(persona_id)
+        if not os.path.exists(path):
+            return []
+        try:
+            with open(path, encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception:
+            return []
+        if not isinstance(data, dict):
+            return []
+        titles: list[str] = []
+        for section in data.get("sections") or []:
+            if isinstance(section, dict):
+                title = str(section.get("title") or "").strip()
+                if title:
+                    titles.append(title)
+        return titles
 
     def list_personas(self) -> str:
         if not self._personas:
@@ -523,6 +550,7 @@ class PersonaManager:
                 lines.append(f"   └ 绑定群: {groups_str}{suffix}")
         lines.append(f"\n当前活跃: {self._active}")
         lines.append(f"共 {len(self._personas)} 个人设 | 绑定 {len(current_bindings)} 个群")
+        lines.append("用法: /人设信息 名称 | /切换人设 名称 | /绑定人设 [群号] 名称 | /人设绑定 [实例]")
         return "\n".join(lines)
 
     def persona_info(self, name: str = "") -> str:
@@ -531,28 +559,55 @@ class PersonaManager:
         else:
             name = self._resolve_persona_name(name) or name
         if name not in self._personas:
-            return f"❌ 未知人设: {name}"
+            return f"❌ 未知人设: {name}（用 /人设列表 查看可用人设）"
         info = self._personas[name]
-        lines = [
-            f"📋 人设详情: {name}",
-            f"  显示名: {info.get('display_name', name)}",
-            f"  描述: {info.get('description', '无')}",
-            f"  特质覆盖: {'有' if info.get('traits_override') else '无'}",
-            f"  创建时间: {info.get('created_at', '未知')}",
-        ]
+        display = info.get("display_name", name) or name
         bound_groups = [gid for gid, pn in self._effective_bindings().items() if pn == name]
+
+        states: list[str] = []
+        if name == self._active:
+            states.append("当前活跃")
+        if bound_groups:
+            states.append(f"绑定 {len(bound_groups)} 个群")
+        lines = [
+            f"📋 人设详情: {name}（{display}）",
+            f"  状态: {' / '.join(states) or '未使用'}",
+            f"  描述: {info.get('description', '无') or '无'}",
+            f"  创建时间: {info.get('created_at', '未知') or '未知'}",
+        ]
+
+        persona = self.get_persona(name)
+        prompt_len = len(persona.get("system_prompt", "") or "")
+        section_titles = self.get_persona_section_titles(name)
+        if section_titles:
+            lines.append(f"  正文: 分段人设（{len(section_titles)} 节）")
+            titles = "、".join(section_titles[:8])
+            if len(section_titles) > 8:
+                titles += " ..."
+            lines.append(f"  小节: {titles}")
+        elif prompt_len:
+            lines.append(f"  正文: 单段文本（约 {prompt_len} 字）")
+        else:
+            lines.append("  正文: 仅特质模板（无自定义正文）")
+
+        override = info.get("traits_override") or {}
+        if isinstance(override, dict) and override:
+            parts = []
+            for group, values in override.items():
+                if isinstance(values, dict) and values:
+                    parts.append(f"{group}({'、'.join(str(k) for k in values)})")
+                elif values:
+                    parts.append(str(group))
+            lines.append(f"  特质覆盖: {'；'.join(parts) if parts else '有'}")
+        else:
+            lines.append("  特质覆盖: 无（使用默认特质）")
+
         if bound_groups:
             lines.append(f"  绑定群 ({len(bound_groups)}): {', '.join(bound_groups[:10])}")
             if len(bound_groups) > 10:
                 lines[-1] += " ...等"
-        persona = self.get_persona(name)
-        traits = persona.get("traits", {})
-        if traits:
-            lines.append("")
-            lines.append("【特质】")
-            for category, values in traits.items():
-                items = ", ".join(f"{k}={v}" for k, v in values.items())
-                lines.append(f"  {category}: {items}")
+        if self._current_instance:
+            lines.append(f"  当前实例: {self._current_instance}")
         return "\n".join(lines)
 
     def _resolve_persona_name(self, name: str) -> str | None:

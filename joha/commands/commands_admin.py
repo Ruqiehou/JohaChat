@@ -15,97 +15,15 @@ from joha.utils.terminal import terminal
 _registry = get_command_registry()
 
 
-# 帮助菜单分区：(分区标题, 命令列表, 是否仅管理员可见)
-# 命令列表项为 (命令, 说明)，由 _render_help 一次性拼成完整菜单发送。
-_HELP_SECTIONS: list[tuple[str, list[tuple[str, str]], bool]] = [
-    ("常用", [
-        ("/帮助", "显示帮助菜单"),
-        ("/群状态", "查看当前群决策状态"),
-        ("/统计", "查看运行统计"),
-    ], False),
-    ("用户", [
-        ("/画像 [QQ号|昵称|@某人]", "查看自己或指定用户画像（含聊天风格，/风格 为别名）"),
-        ("/活跃榜", "查看活跃用户排行榜"),
-        ("/群档案 [json]", "查看本群档案（加 json 输出标准群档案 JSON）"),
-    ], False),
-    ("群聊分析", [
-        ("/词云 [条数]（/wc）", "生成本群聊天词云（默认全部）"),
-        ("/群总结 [条数]（/gs）", "AI 生成本群聊天总结（默认近200条）"),
-        ("/搜索 关键词（/sr）", "使用 Edge 浏览器搜索"),
-        ("/网页 URL（/wp）", "抓取网页并 AI 总结"),
-    ], False),
-    ("模式", [
-        ("/模式", "查看当前全局模式"),
-        ("/模式 群号", "查看指定群的模式"),
-        ("/全局启动", "全局切换到主动模式"),
-        ("/全局关闭", "全局切换到被动模式"),
-        ("/全局全开", "全局无判定模式（所有消息回复）"),
-        ("/本群启动", "本群切换到主动模式"),
-        ("/本群关闭", "本群切换到被动模式"),
-        ("/本群全开", "本群无判定模式（所有消息回复）"),
-        ("/活跃度 [0-1|auto|off]", "查看/调整机器人自主活跃度（管理员可调）"),
-    ], True),
-    ("人设与模型", [
-        ("/人设列表", "查看所有人设"),
-        ("/人设信息 [名称]", "查看人设详情（支持 id 或显示名）"),
-        ("/切换人设 名称", "切换全局活跃人设"),
-        ("/绑定人设 人设名", "绑定本群（重新绑定即覆盖，支持 id 或显示名）"),
-        ("/绑定人设 群号 人设名", "绑定指定群"),
-        ("/人设绑定 [实例]", "查看群人设绑定（默认当前实例）"),
-        ("/模型", "查看可用对话模型列表"),
-        ("/切换模型 名称", "切换到指定对话模型"),
-    ], True),
-    ("管理", [
-        ("/管理员列表", "查看管理员"),
-        ("/添加管理员 QQ号", "添加管理员"),
-        ("/删除管理员 QQ号", "删除管理员"),
-        ("/记忆", "查看/清除本群长期记忆"),
-        ("/清除风格", "清除自己的风格数据"),
-        ("/清除风格 QQ号", "清除指定用户风格数据"),
-        ("/设置画像 QQ号 字段 值", "设置画像标准字段（昵称/标签/兴趣/性格/风格/拉黑/VIP）"),
-        ("/一键打卡", "调用打卡工具为所有群批量打卡"),
-        ("/实例", "查看当前后端的可用实例"),
-        ("/切换实例 名称", "切换到指定后端实例（多实例模式）"),
-        ("/自检", "检查配置与连接状态"),
-    ], True),
-]
-
-
-def _visible_help_sections(is_admin_user: bool) -> list[tuple[str, list[tuple[str, str]], bool]]:
-    return [s for s in _HELP_SECTIONS if is_admin_user or not s[2]]
-
-
-def _render_help(is_admin_user: bool) -> str:
-    """渲染完整帮助菜单，按查看者权限过滤分区"""
-    lines = ["📖 帮助", "━━━━━━━━━━━━━━"]
-    for title, entries, _ in _visible_help_sections(is_admin_user):
-        lines.append(f"【{title}】")
-        for cmd, desc in entries:
-            lines.append(f"  {cmd} — {desc}")
-    lines.append("━━━━━━━━━━━━━━")
-    return "\n".join(lines)
-
-
-async def send_help(bot_api, group_id: int, is_admin_user: bool,
-                    reply_message_id: int | None = None,
-                    private_user_id: int | None = None) -> str:
-    """发送完整帮助菜单"""
-    text = _render_help(is_admin_user)
-    await _registry.reply(
-        bot_api, text, group_id=group_id,
-        private_user_id=private_user_id, reply_message_id=reply_message_id,
-    )
-    return text
-
-
-@_registry.register("/帮助", description="显示帮助菜单", category="general")
-async def cmd_help(userid: str, group_id: int, bot_api, reply_message_id: int = None, **kwargs):
+@_registry.register("/帮助", description="帮助目录（帮助 公共/管理/工具 查看详情）", category="general")
+async def cmd_help(userid: str, group_id: int, bot_api, reply_message_id: int = None,
+                   args: list = None, **kwargs):
     from joha.commands.commands import is_admin
-    await send_help(
-        bot_api, group_id, is_admin(userid), reply_message_id,
-        private_user_id=kwargs.get("private_user_id"),
-    )
-    return ""  # 已自行发送
+    from joha.tools.help.core import run_help
+
+    parts = [str(p).strip() for p in (args or []) if str(p).strip()]
+    section = " ".join(parts[1:]) if len(parts) > 1 else ""
+    return run_help(section, is_admin=is_admin(str(userid))).content
 
 
 @_registry.register("/统计", description="查看运行统计", category="general")

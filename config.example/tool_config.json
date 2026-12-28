@@ -17,7 +17,9 @@
     "send_file",
     "token_stats",
     "user_profile",
-    "group_profile"
+    "group_profile",
+    "help",
+    "qq_web"
   ],
   "gateway_usage": {
     "dir": "",

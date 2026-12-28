@@ -1,0 +1,360 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>QQ 消息收发页 · SnowLuma</title>
+  <style>
+    :root {
+      --bg: #f4f5f7;
+      --panel: #ffffff;
+      --line: #e3e6eb;
+      --text: #1f2329;
+      --muted: #8a9099;
+      --accent: #2b7fff;
+      --accent-soft: #e8f1ff;
+      --bubble: #ffffff;
+      --self: #2b7fff;
+      --ok: #1b9c57;
+      --bad: #d64545;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, -apple-system, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      overflow: hidden;
+    }
+    #app { display: flex; height: 100%; }
+    .sidebar {
+      width: 280px;
+      flex: none;
+      display: flex;
+      flex-direction: column;
+      background: var(--panel);
+      border-right: 1px solid var(--line);
+    }
+    .brand {
+      padding: 16px 16px 8px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+    .brand .sub { color: var(--muted); font-weight: 400; font-size: 12px; margin-left: 6px; }
+    .status { margin: 0 16px 8px; font-size: 12px; color: var(--muted); }
+    .status.ok { color: var(--ok); }
+    .status.bad { color: var(--bad); }
+    #refreshConversations, #refreshHistory {
+      margin: 0 16px 12px;
+      padding: 7px 10px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--text);
+      font-size: 12px;
+      cursor: pointer;
+    }
+    #refreshConversations:hover, #refreshHistory:hover { background: #f7f8fa; }
+    .conversations { flex: 1; overflow-y: auto; padding: 0 8px 12px; }
+    .conv {
+      display: block;
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      margin-bottom: 4px;
+      border: 0;
+      border-radius: 8px;
+      background: transparent;
+      cursor: pointer;
+      color: var(--text);
+    }
+    .conv:hover { background: #f2f4f7; }
+    .conv.active { background: var(--accent-soft); }
+    .conv-name { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .conv-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .chat { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+    .chat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 14px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+    }
+    #chatTitle { font-size: 15px; font-weight: 700; }
+    .chat-header .sub { font-size: 12px; color: var(--muted); margin-top: 3px; }
+    #refreshHistory { margin: 0; }
+    .messages { flex: 1; overflow-y: auto; padding: 18px; }
+    .msg { display: flex; flex-direction: column; align-items: flex-start; margin-bottom: 14px; max-width: 78%; }
+    .msg.self { align-self: flex-end; margin-left: auto; align-items: flex-end; }
+    .msg .meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .msg .bubble {
+      padding: 9px 12px;
+      border-radius: 12px;
+      background: var(--bubble);
+      border: 1px solid var(--line);
+      line-height: 1.55;
+      font-size: 14px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .msg.self .bubble { background: var(--self); border-color: var(--self); color: #fff; }
+    .system {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      margin: 10px 0;
+    }
+    .composer {
+      display: flex;
+      gap: 10px;
+      align-items: flex-end;
+      padding: 12px 18px;
+      background: var(--panel);
+      border-top: 1px solid var(--line);
+    }
+    #input {
+      flex: 1;
+      resize: none;
+      min-height: 42px;
+      max-height: 140px;
+      padding: 10px 12px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      font: inherit;
+      font-size: 14px;
+      line-height: 1.5;
+      outline: none;
+    }
+    #input:focus { border-color: var(--accent); }
+    #composer button {
+      height: 42px;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--accent);
+      color: #fff;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    #composer button:disabled { opacity: .5; cursor: not-allowed; }
+    @media (max-width: 700px) {
+      .sidebar { width: 190px; }
+      .msg { max-width: 92%; }
+    }
+  </style>
+</head>
+<body>
+<div id="app">
+  <aside class="sidebar">
+    <div class="brand">QQ 消息收发页 <span class="sub">SnowLuma</span></div>
+    <div class="status" id="status">连接中…</div>
+    <button id="refreshConversations" type="button">刷新会话</button>
+    <div class="conversations" id="conversations"></div>
+  </aside>
+  <main class="chat">
+    <header class="chat-header">
+      <div>
+        <div id="chatTitle">选择一个会话</div>
+        <div class="sub" id="chatSub">消息经 SnowLuma（OneBot 11）收发</div>
+      </div>
+      <button id="refreshHistory" type="button">刷新历史</button>
+    </header>
+    <section class="messages" id="messages"></section>
+    <form class="composer" id="composer">
+      <textarea id="input" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+      <button type="submit" id="sendBtn">发送</button>
+    </form>
+  </main>
+</div>
+<script>
+(() => {
+  const state = { conversations: [], current: null, messages: [], ws: null };
+  const $ = (id) => document.getElementById(id);
+
+  function formatTime(ts) {
+    const ms = (Number(ts) || 0) * 1000 || Date.now();
+    const d = new Date(ms);
+    const pad = (n) => String(n).padStart(2, "0");
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  async function request(path, options) {
+    const res = await fetch(path, options);
+    let data = {};
+    try { data = await res.json(); } catch (e) { /* ignore */ }
+    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    return data;
+  }
+
+  async function loadStatus() {
+    try {
+      const s = await request("/api/status");
+      const el = $("status");
+      const backend = s.backend || "snowluma";
+      const stateText = s.connected ? "已连接" : "未连接";
+      const inst = s.instance ? ` · ${s.instance}` : "";
+      el.textContent = `${backend} ${stateText}${inst}`;
+      el.className = "status " + (s.connected ? "ok" : "bad");
+    } catch (e) {
+      const el = $("status");
+      el.textContent = "状态获取失败";
+      el.className = "status bad";
+    }
+  }
+
+  function conversationLabel(c) {
+    return c.name || c.target_id || c.id;
+  }
+
+  function renderConversations() {
+    const box = $("conversations");
+    box.textContent = "";
+    for (const c of state.conversations) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "conv" + (state.current && state.current.id === c.id ? " active" : "");
+      const name = document.createElement("div");
+      name.className = "conv-name";
+      name.textContent = conversationLabel(c);
+      const meta = document.createElement("div");
+      meta.className = "conv-meta";
+      meta.textContent = `${c.type === "group" ? "群" : "好友"} ${c.target_id}`;
+      btn.append(name, meta);
+      btn.addEventListener("click", () => selectConversation(c));
+      box.appendChild(btn);
+    }
+  }
+
+  async function loadConversations() {
+    try {
+      const data = await request("/api/conversations");
+      state.conversations = data.conversations || [];
+      renderConversations();
+    } catch (e) {
+      const el = $("status");
+      el.textContent = "会话加载失败：" + e.message;
+      el.className = "status bad";
+    }
+  }
+
+  async function selectConversation(c) {
+    state.current = c;
+    renderConversations();
+    $("chatTitle").textContent = conversationLabel(c);
+    $("chatSub").textContent = `${c.type === "group" ? "群聊" : "私聊"} · ${c.target_id}`;
+    await loadHistory();
+  }
+
+  async function loadHistory() {
+    if (!state.current) return;
+    try {
+      const data = await request(
+        "/api/history?conversation=" + encodeURIComponent(state.current.id) + "&limit=100"
+      );
+      state.messages = data.messages || [];
+      renderMessages();
+      if (data.error) appendSystem(data.error);
+    } catch (e) {
+      appendSystem("历史加载失败：" + e.message);
+    }
+  }
+
+  function messageNode(m) {
+    const row = document.createElement("div");
+    row.className = "msg" + (m.is_self ? " self" : "");
+    const meta = document.createElement("div");
+    meta.className = "meta";
+    meta.textContent = `${m.sender_name || m.sender_id || "未知"} · ${formatTime(m.time)}`;
+    const bubble = document.createElement("div");
+    bubble.className = "bubble";
+    bubble.textContent = m.text || "";
+    row.append(meta, bubble);
+    return row;
+  }
+
+  function renderMessages() {
+    const box = $("messages");
+    box.textContent = "";
+    for (const m of state.messages) box.appendChild(messageNode(m));
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function appendMessage(m) {
+    if (!m) return;
+    if (m.id && state.messages.some((x) => x.id === m.id)) return;
+    state.messages.push(m);
+    const box = $("messages");
+    box.appendChild(messageNode(m));
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function appendSystem(text) {
+    const box = $("messages");
+    const row = document.createElement("div");
+    row.className = "system";
+    row.textContent = text;
+    box.appendChild(row);
+    box.scrollTop = box.scrollHeight;
+  }
+
+  async function sendMessage() {
+    const input = $("input");
+    const text = input.value.trim();
+    if (!text || !state.current) return;
+    const btn = $("sendBtn");
+    btn.disabled = true;
+    try {
+      const data = await request("/api/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ conversation: state.current.id, text }),
+      });
+      input.value = "";
+      if (data.message) appendMessage(data.message);
+    } catch (e) {
+      appendSystem("发送失败：" + e.message);
+    } finally {
+      btn.disabled = false;
+      input.focus();
+    }
+  }
+
+  function connectWS() {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    const ws = new WebSocket(`${proto}://${location.host}/ws`);
+    state.ws = ws;
+    ws.onopen = () => loadStatus();
+    ws.onmessage = (ev) => {
+      let data;
+      try { data = JSON.parse(ev.data); } catch (e) { return; }
+      if (data.type !== "message" || !data.conversation) return;
+      const cid = data.conversation;
+      if (!state.conversations.some((c) => c.id === cid)) loadConversations();
+      if (state.current && state.current.id === cid) appendMessage(data.message);
+    };
+    ws.onclose = () => setTimeout(connectWS, 1500);
+    ws.onerror = () => { try { ws.close(); } catch (e) { /* ignore */ } };
+  }
+
+  $("refreshConversations").addEventListener("click", () => { loadConversations(); loadStatus(); });
+  $("refreshHistory").addEventListener("click", loadHistory);
+  $("composer").addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    sendMessage();
+  });
+  $("input").addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
+      ev.preventDefault();
+      $("composer").requestSubmit();
+    }
+  });
+
+  loadStatus();
+  loadConversations();
+  connectWS();
+})();
+</script>
+</body>
+</html>
