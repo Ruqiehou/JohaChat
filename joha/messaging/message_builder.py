@@ -198,12 +198,12 @@ class MessageBuilder:
         if self_model:
             system_prompt += "\n\n" + self_model
 
-        # 群长期记忆：话题、长期事实、群聊摘要（仅在群聊中注入）
+        # 群长期记忆：话题、长期事实、群聊摘要（按当前人设隔离，仅在群聊中注入）
         if group_id:
             gm = self._group_memory
             if gm is None:
                 from joha.managers.group_memory import group_memory_manager as gm
-            memory_block = gm.get_memory_block(str(group_id))
+            memory_block = gm.get_memory_block(str(group_id), persona=persona.get("name") or "")
             if memory_block:
                 system_prompt += "\n\n" + memory_block
 

@@ -49,8 +49,11 @@ def env(tmp_path, monkeypatch):
             }
 
     class FakeGroupMemoryManager:
-        def _get_instance(self, gid):
+        def _get_instance(self, gid, persona=""):
             return FakeGroupMemory(gid)
+
+        def get_any(self, gid):
+            return FakeGroupMemory(gid).get()
 
     monkeypatch.setattr(gm_mod, "group_memory_manager", FakeGroupMemoryManager())
 

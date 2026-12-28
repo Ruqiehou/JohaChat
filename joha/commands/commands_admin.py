@@ -184,17 +184,20 @@ async def cmd_activity(userid: str, group_id: int, args: list = None, **kwargs):
 @_registry.register("/记忆", admin_only=True, group_scoped=True, description="查看/管理本群长期记忆", category="admin")
 async def cmd_group_memory(group_id: int, args: list, **kwargs):
     from joha.managers.group_memory import group_memory_manager
+    from joha.managers.persona_manager import persona_manager
     from joha.memory.long_term import long_term_memory
-    gm = group_memory_manager._get_instance(str(group_id))
+    persona = str(persona_manager.get_group_persona_name(str(group_id)) or "")
+    gm = group_memory_manager._get_instance(str(group_id), persona)
     data = gm.get()
     userid = str(kwargs.get("userid") or "")
+    persona_label = f"（persona: {persona}）" if persona else "（共享，未按人设隔离）"
 
     sub = args[1] if len(args) >= 2 else ""
     if sub == "清除":
         group_memory_manager.reset(str(group_id))
         removed = long_term_memory.clear_group(str(group_id))
         tail = f"，另删除 {removed} 条长期条目" if removed else ""
-        return f"🧹 本群长期记忆已清除{tail}"
+        return f"🧹 本群长期记忆已全部清除（含所有人设分文件）{tail}"
     if sub == "记住" and len(args) >= 3:
         content = " ".join(args[2:])
         item = long_term_memory.remember(
@@ -204,7 +207,7 @@ async def cmd_group_memory(group_id: int, args: list, **kwargs):
         return "已记住" if item else "内容为空，未写入"
     if sub == "删除" and len(args) >= 3:
         fact = " ".join(args[2:])
-        ok = group_memory_manager.remove_fact(str(group_id), fact)
+        ok = group_memory_manager.remove_fact(str(group_id), fact, persona=persona)
         removed = long_term_memory.forget(
             fact, group_id=str(group_id), user_id=userid,
         )
@@ -213,7 +216,7 @@ async def cmd_group_memory(group_id: int, args: list, **kwargs):
             return f"已删除该事实{tail}"
         return "未找到该事实"
 
-    parts = ["=== 本群长期记忆 ==="]
+    parts = [f"=== 本群长期记忆 {persona_label} ==="]
     if data.get("topics"):
         parts.append(f"近期话题：{'、'.join(data['topics'][:5])}")
     facts = data.get("facts", [])

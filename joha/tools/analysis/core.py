@@ -515,10 +515,12 @@ def run_group_summary(args: str = "", group_id: str = None, limit: int = None) -
 
     summary = build_group_summary(messages, str(group_id))
     if summary:
-        # 同步写入群长期记忆，供后续对话作为上下文使用
+        # 同步写入群长期记忆（按当前群生效人设隔离），供后续对话作为上下文使用
         try:
             from joha.managers.group_memory import group_memory_manager
-            group_memory_manager.update_summary(str(group_id), summary)
+            from joha.managers.persona_manager import persona_manager
+            persona = str(persona_manager.get_group_persona_name(str(group_id)) or "")
+            group_memory_manager.update_summary(str(group_id), summary, persona=persona)
         except Exception as e:
             logger.debug(f"群记忆摘要写入失败: {e}")
         return ToolResult(True, f"📝 群聊总结（近{len(messages)}条消息）\n━━━━━━━━━━━━━━\n{summary}")

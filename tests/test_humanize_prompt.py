@@ -60,7 +60,7 @@ def test_builder_injects_related_members_profiles(manager, memory):
             return {"name": "joha", "display_name": "Joha", "system_prompt": "你是Joha"}
 
     class FakeGroupMemory:
-        def get_memory_block(self, group_id):
+        def get_memory_block(self, group_id, persona=""):
             return ""
 
     class FakeWorkingMemory:

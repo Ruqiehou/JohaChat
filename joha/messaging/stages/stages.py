@@ -295,11 +295,13 @@ def record_stage() -> StageFn:
             except Exception as e:
                 tprint("debug", f"[Record] conversation 写入失败: {e}")
 
-            # 后台刷新群长期记忆（内部有节流与消息量门槛）
+            # 后台刷新群长期记忆（按当前人设隔离存储；内部有节流与消息量门槛）
             try:
                 from joha.managers.group_memory import memory_refresher
                 engine = getattr(app_ctx, "message_engine", None)
-                coro = memory_refresher.maybe_refresh(ctx.group_id, app_ctx)
+                coro = memory_refresher.maybe_refresh(
+                    ctx.group_id, app_ctx, persona=ctx.persona_name or "",
+                )
                 if engine and hasattr(engine, "create_background_task"):
                     engine.create_background_task(coro)
                 else:

@@ -70,7 +70,7 @@ def _memory_block(group_id: str) -> dict[str, Any]:
     try:
         from joha.managers.group_memory import group_memory_manager
 
-        data = group_memory_manager._get_instance(str(group_id)).get()
+        data = group_memory_manager.get_any(str(group_id))
     except Exception:  # noqa: BLE001 - 群记忆不可用不影响群档案
         data = {}
     return {
