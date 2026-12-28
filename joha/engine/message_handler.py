@@ -294,34 +294,16 @@ class MessageHandler:
         if not merged_msg:
             return  # 等待更多消息
 
-        # ── 6. Pipeline 处理合并消息 ──
-        try:
-            responses = await asyncio.wait_for(
-                message_engine.process_messages(
-                    userid=merged_msg.user_id,
-                    messages=merged_msg.messages,
-                    group_id=merged_msg.group_id,
-                    is_at_bot=merged_msg.is_at_bot,
-                    reply_to_bot=merged_msg.reply_to_bot,
-                    is_pure_sticker_or_image=merged_msg.is_pure_sticker_or_image,
-                    images=merged_msg.images,
-                    merged_text=merged_msg.merged_text,
-                    users=merged_msg.users,
-                    message_authors=merged_msg.message_authors,
-                ),
-                timeout=90.0,
-            )
-        except TimeoutError:
-            tprint("warning", f"[消息处理] 超时: 群{group_id} 用户{merged_msg.user_id}")
-            return
-        except Exception as e:
-            tprint("error", f"[消息处理] 异常: {e}")
+        target_group_id = str(merged_msg.group_id)
+        if target_group_id != group_id:
+            tprint("error", f"[消息处理] 批次群号不一致，丢弃: 事件群{group_id} 批次群{target_group_id}")
             return
 
-        # ── 7. 并发发送回复（带 return_exceptions）──
+        # ── 6/7. 处理与发送交给该群专属队列 ──
+        # 同群按批 FIFO 串行（回复不交错），不同群各自 worker 并行且互不串消息。
         # 只有「专门回这条消息」时才引用；正常插话不引用
         quote_id = None
-        if _should_quote_reply(actual_message, is_at_bot, reply_to_bot, group_id):
+        if _should_quote_reply(actual_message, is_at_bot, reply_to_bot, target_group_id):
             quote_id = event.message_id
 
         async def _send_one(response: str) -> None:
@@ -331,31 +313,59 @@ class MessageHandler:
             segments = await sentence_splitter.split(response)
             if not segments:
                 return
-            await _set_typing(bot_api, event.group_id, True)
+            await _set_typing(bot_api, int(target_group_id), True)
             try:
                 for i, seg in enumerate(segments):
                     if i:
                         await asyncio.sleep(sentence_splitter.delay_for(seg))
                     await bot_api.send_group_message(
-                        group_id=int(event.group_id),
+                        group_id=int(target_group_id),
                         message=seg,
                         # 只对第一条引用，后续分条正常发送更自然
                         reply_message_id=quote_id if i == 0 else None,
                     )
-                    terminal.bot_reply(group_id, seg[:100])
+                    terminal.bot_reply(target_group_id, seg[:100])
             finally:
-                await _set_typing(bot_api, event.group_id, False)
-            group_state_manager.record_bot_reply(group_id=group_id, text=response)
+                await _set_typing(bot_api, int(target_group_id), False)
+            group_state_manager.record_bot_reply(group_id=target_group_id, text=response)
 
             # 偶尔补一张表情包，不再每条都发
             if random.random() < _TUPI_PROBABILITY:
                 tupi_img = _get_random_tupi()
                 if tupi_img:
                     await bot_api.send_group_message(
-                        group_id=int(event.group_id), image_path=tupi_img,
+                        group_id=int(target_group_id), image_path=tupi_img,
                     )
 
-        if responses:
+        async def _process_batch(batch) -> None:
+            try:
+                responses = await asyncio.wait_for(
+                    message_engine.process_messages(
+                        userid=batch.user_id,
+                        messages=batch.messages,
+                        group_id=target_group_id,
+                        is_at_bot=batch.is_at_bot,
+                        reply_to_bot=batch.reply_to_bot,
+                        is_pure_sticker_or_image=batch.is_pure_sticker_or_image,
+                        images=batch.images,
+                        merged_text=batch.merged_text,
+                        users=batch.users,
+                        message_authors=batch.message_authors,
+                    ),
+                    timeout=90.0,
+                )
+            except TimeoutError:
+                tprint("warning", f"[消息处理] 超时: 群{target_group_id} 用户{batch.user_id}")
+                return
+            except Exception as e:
+                tprint("error", f"[消息处理] 异常: {e}")
+                return
+
+            if not responses:
+                # 没接话：小概率贴个表情回应，代替发言
+                await _maybe_react(bot_api, event, actual_message)
+                return
+
             results = await asyncio.gather(
                 *[_send_one(r) for r in responses],
                 return_exceptions=True,
@@ -363,9 +373,8 @@ class MessageHandler:
             for i, r in enumerate(results):
                 if isinstance(r, Exception):
                     tprint("error", f"发送第{i}条回复失败: {r}")
-        else:
-            # 没接话：小概率贴个表情回应，代替发言
-            await _maybe_react(bot_api, event, actual_message)
+
+        message_queue_manager.submit_batch(merged_msg, _process_batch)
 
 
 async def _send_tool_response(bot_api, event, tool_response: str):

@@ -8,15 +8,20 @@
     └── 用户子队列 C（user_id）
 
 每个用户独立排队，使用LLM判断消息是否应该归类在一起处理。
+处理阶段同样按群隔离：每群一条独立的批次队列 + 一个 worker，同群串行、跨群并行。
 """
 import asyncio
 import time
-from collections import OrderedDict, defaultdict
+from collections import OrderedDict, defaultdict, deque
+from collections.abc import Awaitable, Callable
 
 from joha.config.logger import johalog_logger, tprint
+
+from .merger import LLMergeJudge
 from .merger import (
-    LLMergeJudge,
     inject_merge_context as _inject_merge_context,
+)
+from .merger import (
     merge_messages as _merge_messages,
 )
 from .models import MergedMessage, QueuedMessage
@@ -55,9 +60,14 @@ class MessageQueueManager:
         self.merge_window = merge_window
         # 群队列: {group_id: OrderedDict{user_id: [QueuedMessage]}}
         self.message_queues: dict[str, OrderedDict] = defaultdict(OrderedDict)
-        self.processing_locks: dict[str, asyncio.Lock] = {}
+        # 仅保护“队列结构”改动的锁，不持有到处理/发送阶段
+        self._queue_locks: dict[str, asyncio.Lock] = {}
         # 每个群最后一次添加消息的时间
         self.last_message_times: dict[str, float] = {}
+
+        # 每个群独立的处理队列与 worker：同群按批 FIFO 串行，跨群互不阻塞
+        self._pending_batches: dict[str, deque] = {}
+        self._group_workers: dict[str, asyncio.Task] = {}
 
         # LLM合并判断器
         self.llm_judge = LLMergeJudge()
@@ -70,9 +80,52 @@ class MessageQueueManager:
         self.idle_timeout = 10.0
 
     def _get_lock(self, group_id: str) -> asyncio.Lock:
-        if group_id not in self.processing_locks:
-            self.processing_locks[group_id] = asyncio.Lock()
-        return self.processing_locks[group_id]
+        if group_id not in self._queue_locks:
+            self._queue_locks[group_id] = asyncio.Lock()
+        return self._queue_locks[group_id]
+
+    # ==================== 按群处理队列 ====================
+
+    def submit_batch(
+        self,
+        merged: MergedMessage,
+        handler: Callable[[MergedMessage], Awaitable[None]],
+    ) -> None:
+        """把一批已合并消息交给它所属群的处理队列。
+
+        - 群号取自 batch 本身（merged.group_id），调用方无法把它塞进别的群队列
+        - 同一群的批次由同一个 worker 逐批处理，回复不会交错
+        - 不同群各有 worker，互不阻塞
+        """
+        group_id = str(merged.group_id)
+        pending = self._pending_batches.setdefault(group_id, deque())
+        # 批次和处理函数成对入队：两条入口（即时触发 / 超时扫描）的批次混排也不会用错处理逻辑
+        pending.append((merged, handler))
+        worker = self._group_workers.get(group_id)
+        if worker is None or worker.done():
+            self._group_workers[group_id] = asyncio.create_task(
+                self._run_group_worker(group_id)
+            )
+
+    async def _run_group_worker(self, group_id: str) -> None:
+        try:
+            pending = self._pending_batches.get(group_id)
+            while pending:
+                merged, handler = pending.popleft()
+                if str(merged.group_id) != group_id:
+                    tprint(
+                        "error",
+                        f"[消息队列] 批次群号不一致，丢弃: 队列{group_id} 批次{merged.group_id}",
+                    )
+                    continue
+                try:
+                    await handler(merged)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as e:
+                    tprint("error", f"[消息队列] 群{group_id} 批次处理异常: {e}")
+        finally:
+            self._group_workers.pop(group_id, None)
 
     async def add_message(
         self,
@@ -199,7 +252,7 @@ class MessageQueueManager:
                             return await self._process_group_queue_unlocked(group_id)
                         else:
                             tprint("info", "[消息队列] 队列内容已变化，跳过本次LLM合并")
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 tprint("warning", "[消息队列] LLM合并判断超时，跳过")
             except Exception as e:
                 tprint("warning", f"[消息队列] LLM合并判断失败: {e}")
@@ -388,6 +441,8 @@ class MessageQueueManager:
             "merge_window": self.merge_window,
             "idle_timeout": self.idle_timeout,
             "llm_merge_enabled": self.llm_judge.enabled,
+            "pending_batches": sum(len(q) for q in self._pending_batches.values()),
+            "active_group_workers": len(self._group_workers),
         }
 
     def clear_queue(self, user_id: str, group_id: str) -> int:
@@ -449,6 +504,9 @@ class MessageQueueManager:
             for q in self.message_queues.values()
         )
         self.message_queues.clear()
+        # 清空尚未开始的批次（正在执行的那一批由 worker 自己收尾）
+        for pending in self._pending_batches.values():
+            pending.clear()
         return total
 
     def cleanup_zombie_queues(self, max_age: float = 300.0) -> int:
@@ -472,7 +530,10 @@ class MessageQueueManager:
         for gid in zombie_groups:
             del self.message_queues[gid]
             self.last_message_times.pop(gid, None)
-            self.processing_locks.pop(gid, None)
+            # 只清队列结构锁；处理队列/worker 按群长存，避免换锁导致并发
+            self._queue_locks.pop(gid, None)
+            if gid not in self._group_workers and not self._pending_batches.get(gid):
+                self._pending_batches.pop(gid, None)
 
         if zombie_groups:
             tprint("info", f"[消息队列] 清理了 {len(zombie_groups)} 个僵尸队列")
