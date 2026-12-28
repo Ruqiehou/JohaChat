@@ -1,13 +1,16 @@
 """
-高级搜索工具 - 注册与分发层
-逻辑实现见 joha.tools.search.core（SearchTool / summarize_with_ai）
+搜索工具 - 注册与分发层
+逻辑实现见 joha.tools.search.core（SearchTool，全程浏览器渲染提取）
 """
 from joha.tools.base import Tool, ToolPolicy, ToolResult
-from joha.tools.search.core import SearchTool
+from joha.tools.search.core import DEFAULT_NUM_RESULTS, SearchTool, format_results
 
 SEARCH_TOOL_META = {
     "name": "search",
-    "description": "使用多种方式搜索实时信息并智能总结（API快速搜索/浏览器提取+AI总结）",
+    "description": (
+        "用浏览器搜索实时信息并智能总结：Playwright 渲染搜索页后从 DOM 提取"
+        "标题/链接/摘要（默认 Bing，失败自动回退百度、DuckDuckGo），可选用主 LLM 总结。"
+    ),
     "category": "web",
     "aliases": ["s", "sr", "search_real"],
     "parameters": {
@@ -17,10 +20,17 @@ SEARCH_TOOL_META = {
                 "type": "string",
                 "description": "搜索关键词",
             },
-            "mode": {
-                "type": "string",
-                "description": "搜索模式：api(默认，快速)/browser(浏览器提取+AI总结)",
-                "default": "api",
+            "num_results": {
+                "type": "integer",
+                "description": "返回结果条数，默认 5，最多 15",
+                "minimum": 1,
+                "maximum": 15,
+                "default": DEFAULT_NUM_RESULTS,
+            },
+            "summary": {
+                "type": "boolean",
+                "description": "是否用主 LLM 总结搜索结果，默认 true；设为 false 只返回结果列表",
+                "default": True,
             },
         },
         "required": ["query"],
@@ -29,24 +39,42 @@ SEARCH_TOOL_META = {
 }
 
 
-def execute(query: str, mode: str = "api") -> ToolResult:
-    """分发搜索请求到核心实现。"""
-    query = query.strip()
-    mode = mode.strip().lower()
+def execute(query: str, num_results: int = DEFAULT_NUM_RESULTS, summary: bool = True,
+            args: str = "", group_id: str = None) -> ToolResult:
+    """分发搜索请求到核心实现（命令路径的文本参数走 args）。"""
+    query = (query or "").strip() or (args or "").strip()
     if not query:
         return ToolResult(False, "搜索关键词不能为空", error_code="BAD_ARGS")
-    if mode not in {"api", "browser"}:
-        return ToolResult(False, f"不支持的搜索模式: {mode}", error_code="BAD_ARGS")
+
+    try:
+        num_results = int(num_results) if num_results else DEFAULT_NUM_RESULTS
+    except (TypeError, ValueError):
+        num_results = DEFAULT_NUM_RESULTS
 
     try:
         tool = SearchTool()
-        if mode == "api":
-            content = tool.api_search(query)
+        if summary:
+            content = tool.search_with_summary(query, num_results, group_id)
+            ok = not content.startswith("❌")
         else:
-            content = tool.browser_search_with_ai_summary(query)
-        return ToolResult(True, content)
+            outcome = tool.browser_search(query, num_results)
+            ok = outcome.ok
+            content = (
+                format_text(outcome)
+                if ok
+                else f"❌ 搜索失败\n🔍 关键词: {query}\n原因: {outcome.error}"
+            )
+        return ToolResult(ok, content, error_code=None if ok else "SEARCH_FAILED")
     except Exception as exc:  # noqa: BLE001
         return ToolResult(False, f"搜索失败: {exc}", error_code="SEARCH_FAILED")
+
+
+def format_text(outcome) -> str:
+    """浏览器搜索结果的纯列表文本。"""
+    header = (
+        f"🔍 关键词: {outcome.query}\n🌐 引擎: {outcome.engine}（浏览器）\n━━━━━━━━━━━━━━\n"
+    )
+    return header + format_results(outcome.results)
 
 
 search_tool = Tool(
