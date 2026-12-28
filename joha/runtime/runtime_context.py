@@ -65,6 +65,15 @@ def create_app_context() -> AppContext:
     from joha.messaging.message_builder import MessageBuilder
     from joha.messaging.vision_service import vision_service
     from joha.runtime.tool_registry import get_tool_registry
+
+    # 启动时把旧版 users/<QQ>/style.json 批量迁移进用户画像（幂等）
+    try:
+        style_learner.migrate_legacy_styles()
+    except Exception as e:  # noqa: BLE001 - 迁移失败不影响启动
+        from joha.config.logger import tprint
+
+        tprint("warning", f"[迁移] 旧风格迁移失败: {e}")
+
     injected_builder = MessageBuilder(
         style_learner=style_learner,
         group_conversation=group_conversation,
@@ -72,6 +81,7 @@ def create_app_context() -> AppContext:
         group_memory=group_memory_manager,
         working_memory=working_memory,
         long_term_memory=long_term_memory,
+        user_profile_manager=user_profile_manager,
     )
 
     registry = get_tool_registry()

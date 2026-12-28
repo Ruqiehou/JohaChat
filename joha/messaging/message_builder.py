@@ -5,6 +5,10 @@
 上下文由群对话记录和用户画像/风格组成。
 """
 
+from __future__ import annotations
+
+from datetime import datetime
+
 from joha.runtime.runtime_info import build_self_model_prompt
 
 
@@ -12,13 +16,126 @@ class MessageBuilder:
 
     def __init__(self, style_learner=None, group_conversation=None,
                  persona_manager=None, group_memory=None, working_memory=None,
-                 long_term_memory=None):
+                 long_term_memory=None, user_profile_manager=None):
         self._style_learner = style_learner
         self._group_conversation = group_conversation
         self._persona_manager = persona_manager
         self._group_memory = group_memory
         self._working_memory = working_memory
         self._long_term_memory = long_term_memory
+        self._user_profile_manager = user_profile_manager
+
+    def _profile_prompt(self, user_id: str) -> str:
+        """当前发言人的用户档案摘要（昵称/活跃度/兴趣标签等）。"""
+        upm = self._user_profile_manager
+        if upm is None:
+            from joha.managers.user_profile import user_profile_manager as upm
+        try:
+            return upm.build_profile_prompt(user_id) or ""
+        except Exception:  # noqa: BLE001 - 档案注入失败不影响回复
+            return ""
+
+    @staticmethod
+    def _scene_prompt() -> str:
+        """当前时间/时段与聊天真实感规则。"""
+        now = datetime.now()
+        weekdays = ("周一", "周二", "周三", "周四", "周五", "周六", "周日")
+        hour = now.hour
+        if hour < 6:
+            period = "凌晨"
+        elif hour < 12:
+            period = "上午"
+        elif hour < 14:
+            period = "午间"
+        elif hour < 18:
+            period = "下午"
+        elif hour < 23:
+            period = "晚上"
+        else:
+            period = "深夜"
+        return (
+            f"【当前场景 · 仅作背景】{now.strftime('%Y-%m-%d')} {weekdays[now.weekday()]} "
+            f"{now.strftime('%H:%M')}（{period}）\n"
+            "- 时间只作背景，自然贴合时段语气，不要主动报时间。\n"
+            "- 像发微信一样说话：短句口语；不必每句追问、总结或安慰；避免客服腔。"
+        )
+
+    def _speaker_memories_prompt(self, user_id: str) -> str:
+        """当前发言人的用户级长期记忆，不依赖关键词召回，每次稳定注入。"""
+        lm = self._long_term_memory
+        if lm is None:
+            try:
+                from joha.memory.long_term import long_term_memory as lm
+            except Exception:  # noqa: BLE001
+                return ""
+        try:
+            items = lm.list_user_items(str(user_id), limit=5)
+        except Exception:  # noqa: BLE001 - 记忆不可用不影响回复
+            return ""
+        contents = [
+            str(item.get("content", "")).strip()
+            for item in (items or [])
+            if item.get("content")
+        ]
+        contents = [c for c in contents if c]
+        if not contents:
+            return ""
+        return (
+            "【当前发言人的长期记忆 · 背景】\n"
+            + "\n".join(f"- {c}" for c in contents)
+            + "\n- 只在与当前话题自然相关时带出，不背记忆、不主动提“档案/记忆”。"
+        )
+
+    def _related_members_prompt(self, group_id: str, user_id: str, persona_name: str,
+                                wm) -> str:
+        """最近发言的其他群友的一行简档（昵称 + 兴趣/性格/标签/偏好）。"""
+        try:
+            snapshot = wm.snapshot(str(group_id), str(user_id), persona=persona_name)
+        except Exception:  # noqa: BLE001
+            return ""
+        speakers = snapshot.get("speakers") if isinstance(snapshot, dict) else None
+        if not isinstance(speakers, dict):
+            return ""
+        ordered = [
+            str(uid)
+            for uid, _ in sorted(speakers.items(), key=lambda kv: kv[1], reverse=True)
+            if str(uid) != str(user_id) and str(uid).isdigit()
+        ]
+        if not ordered:
+            return ""
+        upm = self._user_profile_manager
+        if upm is None:
+            try:
+                from joha.managers.user_profile import user_profile_manager as upm
+            except Exception:  # noqa: BLE001
+                return ""
+        lines: list[str] = []
+        for uid in ordered[:3]:
+            try:
+                profile = upm.peek(uid)
+            except Exception:  # noqa: BLE001
+                profile = None
+            if profile is None:
+                continue
+            bits = []
+            if profile.interests:
+                bits.append("兴趣：" + "、".join(profile.interests[:3]))
+            if profile.personality_traits:
+                bits.append("性格：" + "、".join(profile.personality_traits[:2]))
+            if profile.tags:
+                bits.append("标签：" + "、".join(profile.tags[:2]))
+            if profile.preferred_style:
+                bits.append("偏好：" + profile.preferred_style)
+            if not bits:
+                continue
+            name = profile.nickname or "未知昵称"
+            lines.append(f"- {name}（QQ {uid}）：" + "；".join(bits))
+        if not lines:
+            return ""
+        return (
+            "【近期发言的群友 · 背景】\n" + "\n".join(lines)
+            + "\n- 仅作认人背景，不必刻意提及；自然接话时再用。"
+        )
 
     def build(
         self,
@@ -30,6 +147,7 @@ class MessageBuilder:
         include_style: bool = True,
         history_limit: int = 30,
         group_id: str | None = None,
+        include_profile: bool = True,
     ) -> list[dict]:
         images = images or []
 
@@ -57,6 +175,19 @@ class MessageBuilder:
             style_prompt = sl.get_user_style_prompt(user_id)
             if style_prompt:
                 system_prompt += "\n\n" + style_prompt
+
+        # 当前发言人档案：昵称、活跃度、兴趣/性格标签等（让 AI 认识群友本人）
+        if include_profile:
+            profile_prompt = self._profile_prompt(user_id)
+            if profile_prompt:
+                system_prompt += "\n\n" + profile_prompt
+            # 当前发言人的长期记忆：不依赖关键词召回，稳定注入
+            memories_prompt = self._speaker_memories_prompt(user_id)
+            if memories_prompt:
+                system_prompt += "\n\n" + memories_prompt
+
+        # 当前时间/时段 + 聊天真实感规则
+        system_prompt += "\n\n" + self._scene_prompt()
 
         # 注入运行时自我模型（事实层 + 角色/事实分离），每轮都注入，
         # 让 LLM 稳定认知自身身份、模型与工具系统，而非靠人设“自己悟到”。
@@ -95,6 +226,13 @@ class MessageBuilder:
             )
             if working_block:
                 system_prompt += "\n\n" + working_block
+
+            # 最近发言的其他群友：一行简档（认人，不查工具）
+            related_block = self._related_members_prompt(
+                str(group_id), str(user_id), persona.get("name"), wm,
+            )
+            if related_block:
+                system_prompt += "\n\n" + related_block
 
         context_messages = [{"role": "system", "content": system_prompt}]
 
@@ -158,6 +296,12 @@ class MessageBuilder:
             style_prompt = sl.get_user_style_prompt(user_id)
             if style_prompt:
                 system_prompt += "\n\n" + style_prompt
+
+        profile_prompt = self._profile_prompt(user_id)
+        if profile_prompt:
+            system_prompt += "\n\n" + profile_prompt
+
+        system_prompt += "\n\n" + self._scene_prompt()
 
         return system_prompt
 

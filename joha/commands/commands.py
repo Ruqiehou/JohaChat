@@ -97,7 +97,7 @@ def normalize_fallback_command(text: str) -> str | None:
         return FALLBACK_COMMAND_ALIASES[compact]
     if raw.startswith("兑换 "):
         return "/redeem " + raw.removeprefix("兑换 ")
-    for prefix in ["添加管理员", "删除管理员", "风格", "清除风格", "切换模型", "切换实例"]:
+    for prefix in ["添加管理员", "删除管理员", "帮助", "风格", "清除风格", "切换模型", "切换实例"]:
         if raw.startswith(prefix + " "):
             return "/" + raw
     return None
@@ -109,7 +109,8 @@ class CommandHandler:
     @staticmethod
     async def handle_command(command: str, userid: str, msg_group_id: int, bot_api,
                               ctx=None, reply_message_id: int = None,
-                              private_user_id: int | None = None) -> str | None:
+                              private_user_id: int | None = None,
+                              at_user_ids: list | None = None) -> str | None:
         """
         处理命令 — 通过命令注册表派发
 
@@ -137,6 +138,7 @@ class CommandHandler:
             reply_message_id=reply_message_id,
             private_user_id=private_user_id,
             command_text=command,
+            at_user_ids=list(at_user_ids or []),
         )
         if response is not None:
             # 空串表示已自行发送（如权限拒绝、切换实例先发提示）

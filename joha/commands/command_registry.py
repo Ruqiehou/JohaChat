@@ -138,13 +138,15 @@ class CommandRegistry:
             "args": args,
             "private_user_id": private_user_id,
             "command_text": kwargs.get("command_text", " ".join(args)),
+            "at_user_ids": list(kwargs.get("at_user_ids") or []),
         }
-        # 只传 handler 真正接受的参数；带 **kwargs 的 handler 额外拿到 private_user_id
+        # 只传 handler 真正接受的参数；带 **kwargs 的 handler 额外拿到私聊标记/at 目标
         has_var_kw = any(
             p.kind is inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
+        extra_kwargs = {"private_user_id", "at_user_ids"}
         for k in list(call_kwargs.keys()):
-            if k not in sig.parameters and not (has_var_kw and k == "private_user_id"):
+            if k not in sig.parameters and not (has_var_kw and k in extra_kwargs):
                 del call_kwargs[k]
 
         try:

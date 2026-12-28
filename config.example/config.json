@@ -43,10 +43,10 @@
         "default": false
       },
       {
-        "name": "masu",
-        "label": "masu",
+        "name": "joha",
+        "label": "joha",
         "api_key": "${JOHA_JOHA_API_KEY:-777}",
-        "base_url": "http://127.0.0.1:4568/masu",
+        "base_url": "http://127.0.0.1:4568/joha",
         "model": "wbnb",
         "default": false
       }
@@ -90,6 +90,18 @@
     "delay_per_char": 0.04,
     "delay_cap": 4.0,
     "description": "智能分句：LLM 辅助断句，按段间隔随机打字延迟发送（mode=rule 时只用规则断句）；记录侧仍保存完整回复"
+  },
+  "profile_refresh": {
+    "enabled": true,
+    "min_interval": 1800,
+    "min_messages": 20,
+    "max_messages": 80,
+    "max_users": 5,
+    "max_user_messages": 30,
+    "min_user_messages": 3,
+    "temperature": 0.3,
+    "max_tokens": 600,
+    "description": "画像后台整理：按群节流，由 LLM 汇总活跃成员的人物速写/兴趣/性格/标签/偏好风格"
   },
   "bot": {
     "mode": "active"

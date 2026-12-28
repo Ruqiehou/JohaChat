@@ -16,16 +16,16 @@ import os
 import random
 import re
 
+from joha.commands import command_handler, is_admin, normalize_fallback_command
 from joha.config.logger import tprint
 from joha.config.paths import PICTURES_DIR
-from joha.commands import command_handler, is_admin, normalize_fallback_command
+from joha.decision.group_state import group_state_manager
+from joha.engine.service import message_engine
 from joha.messaging.image_utils import extract_images_from_message
 from joha.messaging.message_queue import message_queue_manager
 from joha.messaging.splitter import sentence_splitter
 from joha.runtime.runtime_context import runtime_context
-from joha.engine.service import message_engine
 from joha.runtime.tool_registry import get_tool_registry
-from joha.decision.group_state import group_state_manager
 from joha.utils.terminal import terminal
 
 
@@ -42,22 +42,22 @@ def _get_random_tupi() -> str | None:
     return os.path.join(PICTURES_DIR, random.choice(images))
 
 
-async def _set_typing(bot_api, target_id: int, enabled: bool) -> None:
-    """设置"正在输入"状态；协议端不支持时静默跳过。"""
-    try:
-        await bot_api.set_input_status(int(target_id), 1 if enabled else 0)
-    except Exception as e:  # noqa: BLE001 - 状态类接口失败不影响发送
-        tprint("debug", f"[拟人] 输入状态设置失败: {e}")
-
-
 # ── 拟人化小动作 ──
 # 贴表情回应：跳过回复时用小概率"贴一下"代替说话
 _REACT_PROBABILITY = 0.2
 _REACT_EMOJI_ID = 66  # QQ 表情编号，66 = 爱心
+# 回复前随机停顿（模拟看消息/打字），单位秒
+_FIRST_DELAY_MIN = 0.5
+_FIRST_DELAY_MAX = 2.5
+# 每次回复后附随机表情包的概率（不再每条都发）
+_TUPI_PROBABILITY = 0.25
 _REACT_KEYWORDS = (
     "哈哈", "笑死", "草", "牛", "666", "绝了", "好耶", "泪目",
     "破防", "绷不住", "离谱", "太强", "真的假的", "好家伙",
 )
+
+# 已做过历史回填的群（每进程每群只回填一次）
+_backfilled_groups: set[str] = set()
 
 
 def _should_react(text: str) -> bool:
@@ -66,6 +66,14 @@ def _should_react(text: str) -> bool:
     if not compact or len(compact) > 60:
         return False
     return any(keyword in compact for keyword in _REACT_KEYWORDS)
+
+
+async def _set_typing(bot_api, target_id: int, enabled: bool) -> None:
+    """设置"正在输入"状态；协议端不支持时静默跳过。"""
+    try:
+        await bot_api.set_input_status(int(target_id), 1 if enabled else 0)
+    except Exception as e:  # noqa: BLE001 - 状态类接口失败不影响发送
+        tprint("debug", f"[拟人] 输入状态设置失败: {e}")
 
 
 async def _maybe_react(bot_api, event, text: str) -> None:
@@ -92,10 +100,6 @@ async def _maybe_react(bot_api, event, text: str) -> None:
         tprint("debug", f"[拟人] 贴表情失败: {e}")
 
 
-# 已做过历史回填的群（每进程每群只回填一次）
-_backfilled_groups: set[str] = set()
-
-
 def _history_text(item: dict) -> str:
     """从一条历史消息里尽量取出可读文本。"""
     raw = str(item.get("raw_message") or "").strip()
@@ -114,6 +118,7 @@ def _history_text(item: dict) -> str:
 async def _backfill_group_history(bot_api, group_id: str) -> None:
     """首次见到该群时，从协议端拉最近消息回填本地对话流，补齐冷启动上下文。"""
     from joha.managers.group_conversation import group_conversation
+    from joha.runtime.runtime_context import runtime_context
 
     # 每个群每个进程只尝试一次，避免学习链路未落盘时反复回填
     if group_id in _backfilled_groups:
@@ -193,6 +198,15 @@ class MessageHandler:
         image_urls = await extract_images_from_message(event, bot_api)
         terminal.debug(f"提取图片: 用户{userid} 群{group_id} 图片数={len(image_urls)}", "vl-llm")
 
+        # ── 1.1 记录群友身份（群名片昵称 + 所在群），供画像与上下文认人 ──
+        try:
+            from joha.managers.user_profile import user_profile_manager
+            user_profile_manager.observe(
+                str(userid), nickname=getattr(event, "user_name", ""), group_id=group_id,
+            )
+        except Exception as e:  # noqa: BLE001 - 档案记录失败不影响消息处理
+            tprint("debug", f"[画像] 观察用户失败: {e}")
+
         if not actual_message and not image_urls:
             return
 
@@ -200,7 +214,7 @@ class MessageHandler:
         await _backfill_group_history(bot_api, group_id)
 
         # ── 2. 记录群消息到状态追踪器 ──
-        terminal.group_message(group_id, "用户", userid, actual_message or "[图片]")
+        terminal.group_message(group_id, event.user_name or "用户", userid, actual_message or "[图片]")
         group_state_manager.record_message(
             group_id=group_id, user_id=str(userid),
             text=actual_message or "[图片]", is_bot=False,
@@ -212,6 +226,7 @@ class MessageHandler:
             handled = await command_handler.handle_command(
                 fallback_command, str(userid), event.group_id, bot_api,
                 reply_message_id=event.message_id,
+                at_user_ids=event.at_user_ids,
             )
             if handled is not None:
                 return  # 系统命令已发送回复
@@ -296,7 +311,7 @@ class MessageHandler:
                 ),
                 timeout=90.0,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             tprint("warning", f"[消息处理] 超时: 群{group_id} 用户{merged_msg.user_id}")
             return
         except Exception as e:
@@ -310,6 +325,8 @@ class MessageHandler:
             quote_id = event.message_id
 
         async def _send_one(response: str) -> None:
+            # 先停一下再开始“正在输入”，模拟看消息和思考
+            await asyncio.sleep(random.uniform(_FIRST_DELAY_MIN, _FIRST_DELAY_MAX))
             # 智能分句：一条回复拆成多条依次发送，模拟真人连发
             segments = await sentence_splitter.split(response)
             if not segments:
@@ -330,11 +347,13 @@ class MessageHandler:
                 await _set_typing(bot_api, event.group_id, False)
             group_state_manager.record_bot_reply(group_id=group_id, text=response)
 
-            tupi_img = _get_random_tupi()
-            if tupi_img:
-                await bot_api.send_group_message(
-                    group_id=int(event.group_id), image_path=tupi_img,
-                )
+            # 偶尔补一张表情包，不再每条都发
+            if random.random() < _TUPI_PROBABILITY:
+                tupi_img = _get_random_tupi()
+                if tupi_img:
+                    await bot_api.send_group_message(
+                        group_id=int(event.group_id), image_path=tupi_img,
+                    )
 
         if responses:
             results = await asyncio.gather(

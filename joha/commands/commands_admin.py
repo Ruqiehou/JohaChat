@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 
 from joha.commands.command_registry import get_command_registry
 from joha.config.logger import tprint
@@ -23,15 +24,15 @@ _HELP_SECTIONS: list[tuple[str, list[tuple[str, str]], bool]] = [
         ("/统计", "查看运行统计"),
     ], False),
     ("用户", [
-        ("/画像 [QQ号]", "查看自己或指定用户画像"),
-        ("/风格 [QQ号]", "查看自己或指定用户的聊天风格"),
+        ("/画像 [QQ号|昵称|@某人]", "查看自己或指定用户画像（含聊天风格，/风格 为别名）"),
         ("/活跃榜", "查看活跃用户排行榜"),
+        ("/群档案 [json]", "查看本群档案（加 json 输出标准群档案 JSON）"),
     ], False),
     ("群聊分析", [
-        ("/wordcloud [条数]", "生成本群聊天词云（别名 /wc，默认全部）"),
-        ("/group_summary [条数]", "AI 生成本群聊天总结（默认近200条）"),
-        ("/search 关键词", "使用 Edge 浏览器搜索（别名 /s /sr）"),
-        ("/webpage URL", "抓取网页并 AI 总结（别名 /wp）"),
+        ("/词云 [条数]（/wc）", "生成本群聊天词云（默认全部）"),
+        ("/群总结 [条数]（/gs）", "AI 生成本群聊天总结（默认近200条）"),
+        ("/搜索 关键词（/sr）", "使用 Edge 浏览器搜索"),
+        ("/网页 URL（/wp）", "抓取网页并 AI 总结"),
     ], False),
     ("模式", [
         ("/模式", "查看当前全局模式"),
@@ -61,6 +62,7 @@ _HELP_SECTIONS: list[tuple[str, list[tuple[str, str]], bool]] = [
         ("/记忆", "查看/清除本群长期记忆"),
         ("/清除风格", "清除自己的风格数据"),
         ("/清除风格 QQ号", "清除指定用户风格数据"),
+        ("/设置画像 QQ号 字段 值", "设置画像标准字段（昵称/标签/兴趣/性格/风格/拉黑/VIP）"),
         ("/一键打卡", "调用打卡工具为所有群批量打卡"),
         ("/实例", "查看当前后端的可用实例"),
         ("/切换实例 名称", "切换到指定后端实例（多实例模式）"),
@@ -345,6 +347,61 @@ async def cmd_clear_style(userid: str, group_id: int, bot_api, reply_message_id:
     if target_user == userid:
         return "已清除你的风格数据"
     return f"已清除用户 {target_user} 的风格数据"
+
+
+_PROFILE_FIELD_ALIASES = {
+    "昵称": "nickname", "nickname": "nickname",
+    "标签": "tags", "tags": "tags",
+    "兴趣": "interests", "interests": "interests",
+    "性格": "personality_traits", "personality": "personality_traits",
+    "风格": "preferred_style", "style": "preferred_style",
+}
+_PROFILE_FLAG_ALIASES = {
+    "拉黑": ("is_blocked", True),
+    "解黑": ("is_blocked", False),
+    "vip": ("is_vip", True),
+    "取消vip": ("is_vip", False),
+}
+
+
+@_registry.register("/设置画像", admin_only=True,
+                    description="设置群友画像标准字段（昵称/标签/兴趣/性格/风格/拉黑/VIP）",
+                    category="admin")
+async def cmd_set_profile(userid: str, group_id: int, bot_api, reply_message_id: int,
+                          args: list, **kwargs):
+    from joha.managers.user_profile import user_profile_manager
+
+    parts = [str(p).strip() for p in (args or [])]
+    if len(parts) < 3:
+        return (
+            "用法：/设置画像 QQ号 字段 值\n"
+            "字段：昵称 <名字> | 标签/兴趣/性格 <项、项> | "
+            "风格 <casual|formal|humorous|concise|detailed|清空> | 拉黑 | 解黑 | VIP | 取消VIP"
+        )
+
+    target = parts[1]
+    field = parts[2]
+    value = " ".join(parts[3:]).strip()
+    key = field.lower()
+
+    if key in _PROFILE_FLAG_ALIASES:
+        name, on = _PROFILE_FLAG_ALIASES[key]
+        updates = {name: on}
+    else:
+        mapped = _PROFILE_FIELD_ALIASES.get(field) or _PROFILE_FIELD_ALIASES.get(key)
+        if not mapped:
+            return f"❌ 不支持的字段：{field}\n支持：昵称/标签/兴趣/性格/风格/拉黑/解黑/VIP/取消VIP"
+        if not value:
+            return f"❌ 请提供 {field} 的值"
+        if mapped == "preferred_style" and value in ("清空", "none", "default"):
+            value = ""
+        if mapped in ("tags", "interests", "personality_traits"):
+            updates = {mapped: [x for x in re.split(r"[、,，;；\s]+", value) if x]}
+        else:
+            updates = {mapped: value}
+
+    ok, msg = user_profile_manager.update_fields(target, updates)
+    return ("✅ " if ok else "❌ ") + msg
 
 
 @_registry.register("/自检", description="检查配置与连接状态", category="general")

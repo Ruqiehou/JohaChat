@@ -15,7 +15,9 @@
     "mail",
     "qoder",
     "send_file",
-    "token_stats"
+    "token_stats",
+    "user_profile",
+    "group_profile"
   ],
   "gateway_usage": {
     "dir": "",

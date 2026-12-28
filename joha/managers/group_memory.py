@@ -176,7 +176,9 @@ class GroupMemoryRefresher:
             if len(messages) < REFRESH_MIN_MESSAGES:
                 return
 
-            # 拼聊天记录（截断过长消息）
+            # 拼聊天记录（截断过长消息）；发言者尽量带昵称，便于提炼成员偏好
+            from joha.managers.user_profile import speaker_label
+
             lines = []
             for m in messages:
                 text = (m.get("message") or "").strip()
@@ -187,7 +189,7 @@ class GroupMemoryRefresher:
                 if m.get("role") == "assistant":
                     lines.append(f"Bot: {text}")
                 else:
-                    lines.append(f"用户{m.get('user_id', '?')}: {text}")
+                    lines.append(f"{speaker_label(str(m.get('user_id', '?')))}: {text}")
             if len(lines) < REFRESH_MIN_MESSAGES:
                 return
             chat_log = "\n".join(lines)[-4000:]

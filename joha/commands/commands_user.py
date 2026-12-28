@@ -35,64 +35,99 @@ async def cmd_group_state(userid: str, group_id: int, bot_api, reply_message_id:
     )
 
 
-@_registry.register("/画像", description="查看用户画像", category="general")
+def _resolve_profile_target(user_profile_manager, query: str, group_id=None):
+    """解析画像目标：QQ 号直接返回；否则按昵称/昵称关键字查本群已建档用户。
+
+    返回 (user_id, error_message)；解析成功时 error 为 None。
+    """
+    q = str(query or "").strip().lstrip("@").strip()
+    if not q:
+        return None, None
+    if q.isdigit():
+        return q, None
+
+    gid = str(group_id) if group_id else None
+    matches = user_profile_manager.search_users(q, group_id=gid, limit=5)
+    if not matches:
+        return None, f"没找到匹配「{q}」的群友档案，可以用 QQ 号、昵称或 @ 指定。"
+
+    exact = [p for p in matches if (p.nickname or "").strip().lower() == q.lower()]
+    if len(exact) == 1:
+        return str(exact[0].user_id), None
+    if len(matches) == 1:
+        return str(matches[0].user_id), None
+
+    lines = [f"找到 {len(matches)} 位匹配「{q}」的群友，请用 QQ 号或 @ 指定："]
+    for profile in matches:
+        lines.append(f"- {profile.nickname or '未知昵称'}（QQ {profile.user_id}）")
+    return None, "\n".join(lines)
+
+
+@_registry.register("/画像", aliases=["/风格"],
+                    description="查看用户画像（含聊天风格；支持 QQ号/昵称/@；加 json 输出标准档案 JSON）",
+                    category="general")
 async def cmd_profile(userid: str, group_id: int, bot_api, reply_message_id: int, args: list, **kwargs):
+    from joha.managers.user_dossier import (
+        build_dossier,
+        dossier_to_json,
+        format_dossier_text,
+        has_dossier_data,
+    )
     from joha.managers.user_profile import user_profile_manager
 
-    target_user = args[1] if len(args) >= 2 else userid
-    is_self = (target_user == userid)
-    stats = user_profile_manager.get_user_stats(target_user)
+    raw_args = [a for a in (args or [])[1:] if str(a).strip()]
+    want_json = bool(raw_args) and raw_args[-1].lower() == "json"
+    target_args = [a for a in raw_args if a.lower() != "json"]
 
-    if stats.get('total_messages', 0) == 0:
+    at_ids = [str(a) for a in (kwargs.get("at_user_ids") or []) if str(a).isdigit()]
+    lookup_error = None
+    if at_ids:
+        target_user = at_ids[0]
+    elif target_args:
+        target_user, lookup_error = _resolve_profile_target(
+            user_profile_manager, " ".join(target_args), group_id,
+        )
+    else:
+        target_user = str(userid)
+
+    if lookup_error:
+        return lookup_error
+    is_self = (target_user == str(userid))
+
+    if want_json:
+        return dossier_to_json(target_user)
+
+    dossier = build_dossier(target_user)
+    if not has_dossier_data(dossier):
         if is_self:
             return "你还没有画像数据，多聊聊天就有了~"
         return f"用户 {target_user} 还没有画像数据"
+    return format_dossier_text(dossier)
 
-    active_hour = stats.get("most_active_hour")
-    if active_hour is not None:
-        if 6 <= active_hour < 12:
-            active_str = "上午"
-        elif 12 <= active_hour < 18:
-            active_str = "下午"
-        elif 18 <= active_hour < 24:
-            active_str = "晚上"
-        else:
-            active_str = "凌晨"
-        active_str += f"({active_hour}点)"
-    else:
-        active_str = "未知"
 
-    activity_map = {
-        "very_active": "非常活跃", "active": "活跃",
-        "moderate": "中等", "low": "低频", "inactive": "不活跃"
-    }
-    activity_cn = activity_map.get(stats["activity_level"], stats["activity_level"])
-
-    trend_map = {"rising": "上升 ↑", "stable": "稳定 →", "falling": "下降 ↓"}
-    trend_cn = trend_map.get(stats["sentiment_trend"], stats["sentiment_trend"])
-
-    user_label = "你的" if is_self else f"{target_user} 的"
-    return (
-        f"👤 {user_label}画像\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"📛 昵称：{stats['nickname'] or '未设置'}\n"
-        f"📊 活跃度：{activity_cn}\n"
-        f"💬 消息数：{stats['total_messages']}\n"
-        f"📏 平均长度：{stats['avg_message_length']}字\n"
-        f"❓ 提问比例：{stats['question_ratio']*100:.0f}%\n"
-        f"⏰ 活跃时段：{active_str}\n"
-        f"\n"
-        f"😊 情感分析\n"
-        f"  平均值：{stats['sentiment_average']}\n"
-        f"  趋势：{trend_cn}\n"
-        f"\n"
-        f"🏷️ 标签：{'、'.join(stats['tags']) if stats['tags'] else '无'}\n"
-        f"💡 兴趣：{'、'.join(stats['interests']) if stats['interests'] else '未知'}\n"
-        f"🎭 性格：{'、'.join(stats['personality_traits']) if stats['personality_traits'] else '未知'}\n"
-        f"✨ 偏好风格：{stats['preferred_style'] or '未设置'}\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"⭐ 综合评分：{stats['score']}"
+@_registry.register("/群档案", group_scoped=True,
+                    description="查看本群档案（/群档案 json 输出标准群档案 JSON）",
+                    category="general")
+async def cmd_group_dossier(userid: str, group_id: int, bot_api, reply_message_id: int,
+                           args: list, **kwargs):
+    from joha.managers.group_dossier import (
+        build_group_dossier,
+        format_group_dossier_text,
+        group_dossier_to_json,
+        has_group_dossier_data,
     )
+
+    raw_args = [a for a in (args or [])[1:] if str(a).strip()]
+    want_json = bool(raw_args) and raw_args[-1].lower() == "json"
+    gid = str(group_id)
+
+    if want_json:
+        return group_dossier_to_json(gid)
+
+    dossier = build_group_dossier(gid)
+    if not has_group_dossier_data(dossier):
+        return f"群 {gid} 还没有档案数据，多聊聊天就有了~"
+    return format_group_dossier_text(dossier)
 
 
 @_registry.register("/活跃榜", description="查看活跃用户排行榜", category="general")
@@ -116,97 +151,3 @@ async def cmd_leaderboard(userid: str, group_id: int, bot_api, reply_message_id:
     lines.append("💡 使用 /画像 QQ号 查看详细画像")
     return "\n".join(lines)
 
-
-@_registry.register("/风格", description="查看用户聊天风格", category="general")
-async def cmd_style(userid: str, group_id: int, bot_api, reply_message_id: int, args: list, **kwargs):
-    from joha.managers.style_learner import style_learner
-
-    target_user = args[1] if len(args) >= 2 else userid
-    is_self = (target_user == userid)
-    style_info = style_learner.styles.get(target_user, {})
-
-    if not style_info:
-        if is_self:
-            return "你还没有风格数据，多聊聊天就有了~"
-        return f"用户 {target_user} 还没有风格数据"
-
-    msg_count = style_info.get('message_count', 0)
-    avg_len = style_info.get('avg_length', 0)
-    emoji_rate = style_info.get('emoji_usage', 0)
-    particles = style_info.get('common_particles', [])
-
-    sentence_types = style_info.get('sentence_types', {})
-    if hasattr(sentence_types, 'most_common'):
-        top_types = sentence_types.most_common(3)
-    else:
-        top_types = sorted(sentence_types.items(), key=lambda x: x[1], reverse=True)[:3]
-    type_map = {"statement": "陈述", "question": "提问", "exclamation": "感叹", "trailing": "省略"}
-    type_str = "、".join([f"{type_map.get(t, t)}({c})" for t, c in top_types])
-
-    punct_avg = style_info.get('punctuation_avg', {})
-    punct_parts = []
-    if punct_avg.get('tilde', 0) > 0.3:
-        punct_parts.append("波浪号~")
-    if punct_avg.get('ellipsis', 0) > 0.2:
-        punct_parts.append("省略号...")
-    if punct_avg.get('exclamation', 0) > 0.3:
-        punct_parts.append("感叹号!")
-    punct_str = "、".join(punct_parts) if punct_parts else "无特殊偏好"
-
-    english_ratio = style_info.get('english_ratio', 0)
-    slang_usage = style_info.get('network_slang_usage', 0)
-    common_slang = style_info.get('common_slang', [])
-
-    formality = style_info.get('formality_score', 0)
-    humor = style_info.get('humor_score', 0)
-    sentiment = style_info.get('sentiment_score', 0.5)
-
-    active_hours = style_info.get('active_hours', {})
-    if hasattr(active_hours, 'items'):
-        top_hours = sorted(active_hours.items(), key=lambda x: x[1], reverse=True)[:3]
-        hour_ranges = []
-        for h, _ in top_hours:
-            h = int(h)
-            if 6 <= h < 12:
-                hour_ranges.append("上午")
-            elif 12 <= h < 18:
-                hour_ranges.append("下午")
-            elif 18 <= h < 24:
-                hour_ranges.append("晚上")
-            else:
-                hour_ranges.append("凌晨")
-        active_str = "、".join(set(hour_ranges)) if hour_ranges else "未知"
-    else:
-        active_str = "未知"
-
-    vocabulary = style_info.get('vocabulary', [])
-    vocab_sample = "、".join(vocabulary[:8]) if vocabulary else "无"
-
-    formality_desc = "正式礼貌" if formality > 0.6 else "比较随意" if formality < 0.3 else "适中"
-    humor_desc = "幽默感强" if humor > 0.5 else "有点幽默" if humor > 0.3 else "较少幽默"
-    sentiment_desc = "积极正面" if sentiment > 0.7 else "偏消极" if sentiment < 0.3 else "中性"
-
-    user_label = "你的" if is_self else f"用户 {target_user} 的"
-    return (
-        f"📊 {user_label}风格报告\n"
-        f"━━━━━━━━━━━━━━━━━━\n"
-        f"📝 基础信息\n"
-        f"  消息数：{msg_count}\n"
-        f"  平均长度：{avg_len:.1f}字\n"
-        f"  表情使用率：{emoji_rate*100:.0f}%\n"
-        f"  语气词：{'、'.join(particles[:5]) if particles else '无'}\n\n"
-        f"💬 句子类型\n"
-        f"  {type_str}\n\n"
-        f"✏️ 标点习惯\n"
-        f"  {punct_str}\n\n"
-        f"🌐 语言特点\n"
-        f"  中英混用：{english_ratio*100:.0f}%\n"
-        f"  网络用语：{'是' if slang_usage > 0.2 else '否'}"
-        f"{'（' + '、'.join(common_slang[:3]) + '）' if common_slang else ''}\n"
-        f"  正式程度：{formality_desc}\n"
-        f"  幽默风格：{humor_desc}\n"
-        f"  情感倾向：{sentiment_desc}\n\n"
-        f"⏰ 活跃时段：{active_str}\n\n"
-        f"📚 常用词汇\n"
-        f"  {vocab_sample}"
-    )

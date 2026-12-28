@@ -77,6 +77,13 @@ class PrivateChatService:
         if not is_admin_user and not allowed:
             return
 
+        # 私聊也能补充昵称，让群里/档案里认得出这个人
+        try:
+            from joha.managers.user_profile import user_profile_manager
+            user_profile_manager.observe(user_id, nickname=getattr(event, "user_name", ""))
+        except Exception:  # noqa: BLE001 - 档案记录失败不影响私聊
+            pass
+
         text = (event.message.plain_text or "").strip()
         if not text:
             return

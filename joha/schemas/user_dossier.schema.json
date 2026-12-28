@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joha.local/schemas/user_dossier.schema.json",
+  "title": "Joha 群友个人档案（标准 JSON）",
+  "description": "整合用户画像、用户级长期记忆与聊天风格摘要的统一档案文档。由 joha.managers.user_dossier.build_dossier() 生成，供 /画像 ... json、user_profile 工具与外部系统消费。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "user_id",
+    "label",
+    "profile_summary",
+    "identity",
+    "stats",
+    "tags",
+    "style",
+    "memories",
+    "flags"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {
+      "type": "integer",
+      "const": 1,
+      "description": "档案标准版本号"
+    },
+    "generated_at": {
+      "type": "string",
+      "description": "生成时间，格式 YYYY-MM-DD HH:MM:SS"
+    },
+    "user_id": {
+      "type": "string",
+      "description": "用户 QQ 号"
+    },
+    "label": {
+      "type": "string",
+      "description": "展示标签，如 用户小明(123456)"
+    },
+    "profile_summary": {
+      "type": "string",
+      "description": "LLM 画像整理生成的人物速写"
+    },
+    "identity": {"$ref": "#/$defs/identity"},
+    "stats": {"$ref": "#/$defs/stats"},
+    "tags": {"$ref": "#/$defs/tags"},
+    "style": {
+      "description": "聊天风格摘要；尚未学到风格时为 null",
+      "oneOf": [
+        {"type": "null"},
+        {"$ref": "#/$defs/style"}
+      ]
+    },
+    "memories": {
+      "type": "array",
+      "description": "用户作用域的长期记忆条目",
+      "items": {"$ref": "#/$defs/memory"}
+    },
+    "flags": {"$ref": "#/$defs/flags"}
+  },
+  "$defs": {
+    "identity": {
+      "type": "object",
+      "required": ["nickname", "groups", "first_seen_ts", "last_seen_ts"],
+      "additionalProperties": false,
+      "properties": {
+        "nickname": {"type": "string"},
+        "groups": {"type": "array", "items": {"type": "string"}},
+        "first_seen_ts": {"type": "number", "minimum": 0},
+        "last_seen_ts": {"type": "number", "minimum": 0}
+      }
+    },
+    "sentiment": {
+      "type": "object",
+      "required": ["average", "trend", "latest"],
+      "additionalProperties": false,
+      "properties": {
+        "average": {"type": "number", "minimum": -1, "maximum": 1},
+        "trend": {"type": "string", "enum": ["rising", "stable", "falling"]},
+        "latest": {"type": "number", "minimum": -1, "maximum": 1}
+      }
+    },
+    "stats": {
+      "type": "object",
+      "required": [
+        "activity_level",
+        "total_messages",
+        "total_interactions",
+        "avg_message_length",
+        "question_ratio",
+        "most_active_hour",
+        "sentiment",
+        "score"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "activity_level": {
+          "type": "string",
+          "enum": ["inactive", "low", "moderate", "active", "very_active"]
+        },
+        "total_messages": {"type": "integer", "minimum": 0},
+        "total_interactions": {"type": "integer", "minimum": 0},
+        "avg_message_length": {"type": "number", "minimum": 0},
+        "question_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "most_active_hour": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 23
+        },
+        "sentiment": {"$ref": "#/$defs/sentiment"},
+        "score": {"type": "number"}
+      }
+    },
+    "tags": {
+      "type": "object",
+      "required": ["tags", "interests", "personality_traits", "preferred_style"],
+      "additionalProperties": false,
+      "properties": {
+        "tags": {"type": "array", "items": {"type": "string"}},
+        "interests": {"type": "array", "items": {"type": "string"}},
+        "personality_traits": {"type": "array", "items": {"type": "string"}},
+        "preferred_style": {"type": "string"}
+      }
+    },
+    "style": {
+      "type": "object",
+      "required": [
+        "message_count",
+        "avg_length",
+        "emoji_usage",
+        "common_particles",
+        "common_slang",
+        "sentence_types",
+        "punctuation_avg",
+        "english_ratio",
+        "network_slang_usage",
+        "formality_score",
+        "humor_score",
+        "sentiment_score",
+        "active_hours",
+        "vocabulary"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "message_count": {"type": "integer", "minimum": 0},
+        "avg_length": {"type": "number", "minimum": 0},
+        "emoji_usage": {"type": "number", "minimum": 0},
+        "common_particles": {"type": "array", "items": {"type": "string"}},
+        "common_slang": {"type": "array", "items": {"type": "string"}},
+        "sentence_types": {
+          "type": "object",
+          "additionalProperties": {"type": "integer", "minimum": 0},
+          "description": "句子类型计数，如 statement / question / exclamation / trailing"
+        },
+        "punctuation_avg": {
+          "type": "object",
+          "additionalProperties": {"type": "number", "minimum": 0},
+          "description": "各类标点平均使用量"
+        },
+        "english_ratio": {"type": "number", "minimum": 0, "maximum": 1},
+        "network_slang_usage": {"type": "number", "minimum": 0, "maximum": 1},
+        "formality_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "humor_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "sentiment_score": {"type": "number", "minimum": 0, "maximum": 1},
+        "active_hours": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "最活跃的 1-3 个时段（0-23 字符串）"
+        },
+        "vocabulary": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["id", "content", "kind", "source", "updated_at"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "content": {"type": "string"},
+        "kind": {"type": "string", "description": "fact / preference / promise 等"},
+        "source": {"type": "string", "description": "explicit / manual 等"},
+        "updated_at": {"type": "string"}
+      }
+    },
+    "flags": {
+      "type": "object",
+      "required": ["is_blocked", "is_vip"],
+      "additionalProperties": false,
+      "properties": {
+        "is_blocked": {"type": "boolean"},
+        "is_vip": {"type": "boolean"}
+      }
+    }
+  }
+}

@@ -2,6 +2,8 @@
 消息学习服务：记录历史、群对话、风格和用户画像。
 """
 
+import re
+
 from joha.config.logger import johalog_logger
 from joha.managers.group_conversation import group_conversation
 from joha.managers.history_manager import history_manager
@@ -46,7 +48,7 @@ class LearningService:
 
     @staticmethod
     def _remember_explicit(userid: str, message: str, group_id: str | None) -> None:
-        """识别“记住/我叫/喜欢”等明确表达，写入长期记忆。"""
+        """识别“记住/我叫/我喜欢”等明确表达，写入长期记忆。"""
         try:
             extracted = extract_explicit_memory(message)
             if not extracted:
@@ -64,8 +66,39 @@ class LearningService:
                 group_id=group_id,
                 source="explicit",
             )
+            LearningService._update_profile_from_memory(userid, extracted)
         except Exception as e:
             johalog_logger.debug(f"[长期记忆] 写入失败: {e}")
+
+    @staticmethod
+    def _update_profile_from_memory(userid: str, extracted: dict) -> None:
+        """把明确的用户自述（喜欢/讨厌/自称）顺手写进画像标签，让档案越用越有内容。"""
+        if extracted.get("scope") != "user":
+            return
+        content = str(extracted.get("content") or "").strip()
+        if not content.startswith("我"):
+            return
+        try:
+            from joha.managers.user_profile import user_profile_manager
+
+            match = re.match(r"^我(?:很|最|特别|超)?(不喜欢|喜欢|讨厌)(.+)$", content)
+            if match:
+                verb, obj = match.group(1), match.group(2).strip("，。！!?？ ")
+                if not obj or obj in {"你", "你们", "他", "她", "它", "您", "大家"}:
+                    return
+                if verb == "喜欢":
+                    user_profile_manager.update_interests(userid, [obj])
+                else:
+                    user_profile_manager.add_tag(userid, f"不喜欢{obj}")
+                return
+
+            name_match = re.match(
+                r"^我叫([\u4e00-\u9fff]{1,4}|[A-Za-z0-9_]{2,12})", content,
+            )
+            if name_match:
+                user_profile_manager.add_tag(userid, f"自称{name_match.group(1)}")
+        except Exception as e:  # noqa: BLE001 - 标签写入失败不影响记忆
+            johalog_logger.debug(f"[画像] 自述写入标签失败: {e}")
 
     @staticmethod
     def _analyze_sentiment(text: str) -> float:

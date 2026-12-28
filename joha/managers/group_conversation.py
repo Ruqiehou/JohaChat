@@ -22,6 +22,15 @@ MAX_MESSAGES = 500
 CACHE_TTL = 60
 
 
+def _speaker_label(user_id: str) -> str:
+    try:
+        from joha.managers.user_profile import speaker_label
+
+        return speaker_label(user_id)
+    except Exception:  # noqa: BLE001 - 标签失败退回 QQ 号
+        return f"用户{user_id}"
+
+
 class GroupConversationManager:
 
     def __init__(self):
@@ -150,8 +159,8 @@ class GroupConversationManager:
                     continue
                 context.append({"role": "assistant", "content": text})
             else:
-                # 用户消息带上用户标识
-                context.append({"role": "user", "content": f"[用户{uid}] {text}"})
+                # 用户消息带上用户标识（有昵称时带昵称，便于 AI 认人）
+                context.append({"role": "user", "content": f"[{_speaker_label(uid)}] {text}"})
 
         self._cache.set(cache_key, context, ttl=CACHE_TTL)
         return context[-limit:]

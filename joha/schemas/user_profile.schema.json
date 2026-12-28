@@ -1,0 +1,142 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joha.local/schemas/user_profile.schema.json",
+  "title": "Joha 用户画像记录",
+  "description": "单个用户的画像字段。持久化于 data/instances/<实例>/config/user_profiles.json 的 profiles.<QQ号>；与 joha.managers.user_profile.UserProfile.to_dict() 一一对应。",
+  "type": "object",
+  "required": ["user_id"],
+  "additionalProperties": false,
+  "properties": {
+    "user_id": {
+      "type": "string",
+      "description": "用户 QQ 号"
+    },
+    "nickname": {
+      "type": "string",
+      "description": "最近一次观察到的群名片/昵称",
+      "default": ""
+    },
+    "first_seen_ts": {
+      "type": "number",
+      "description": "首次出现时间戳（秒）",
+      "default": 0
+    },
+    "last_seen_ts": {
+      "type": "number",
+      "description": "最近出现时间戳（秒）",
+      "default": 0
+    },
+    "groups": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 20,
+      "description": "最近出现过的群号",
+      "default": []
+    },
+    "total_interactions": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "last_interaction_ts": {
+      "type": "number",
+      "default": 0
+    },
+    "total_messages": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "累计学习到的消息数",
+      "default": 0
+    },
+    "total_replies_received": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "机器人回复该用户的次数",
+      "default": 0
+    },
+    "avg_message_length": {
+      "type": "number",
+      "minimum": 0,
+      "default": 0
+    },
+    "message_length_sum": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "question_count": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "command_count": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 0
+    },
+    "hour_distribution": {
+      "type": "array",
+      "items": {"type": "integer", "minimum": 0},
+      "minItems": 24,
+      "maxItems": 24,
+      "description": "0-23 点活跃消息分布"
+    },
+    "sentiment_history": {
+      "type": "array",
+      "items": {"type": "number", "minimum": -1, "maximum": 1},
+      "maxItems": 20,
+      "description": "最近 20 次情感值（-1.0 到 1.0）",
+      "default": []
+    },
+    "tags": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 10,
+      "default": []
+    },
+    "interests": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 10,
+      "default": []
+    },
+    "personality_traits": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 5,
+      "default": []
+    },
+    "preferred_style": {
+      "type": "string",
+      "enum": ["", "casual", "formal", "humorous", "concise", "detailed"],
+      "description": "偏好回复风格",
+      "default": ""
+    },
+    "style": {
+      "type": "object",
+      "description": "聊天风格学习原始数据（原 users/<QQ>/style.json 迁入；无数据时为空对象）",
+      "additionalProperties": true,
+      "default": {}
+    },
+    "profile_summary": {
+      "type": "string",
+      "maxLength": 300,
+      "description": "LLM 画像整理生成的人物速写",
+      "default": ""
+    },
+    "profile_summary_updated_at": {
+      "type": "string",
+      "description": "人物速写最近更新时间 YYYY-MM-DD HH:MM:SS",
+      "default": ""
+    },
+    "is_blocked": {
+      "type": "boolean",
+      "description": "拉黑标记：不回复且决策加权为负",
+      "default": false
+    },
+    "is_vip": {
+      "type": "boolean",
+      "default": false
+    }
+  }
+}

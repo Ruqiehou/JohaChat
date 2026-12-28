@@ -13,7 +13,6 @@ from typing import Any
 from joha.config.logger import johalog_logger
 from joha.config.paths import STYLES_DIR, USERS_DIR
 from joha.managers.style_analyzer import analyze_message as analyze_style_message
-from joha.utils.fileio import atomic_write_json
 
 
 class StyleLearner:
@@ -42,17 +41,6 @@ class StyleLearner:
             if not os.path.exists(target):
                 os.replace(os.path.join(self.legacy_styles_dir, name), target)
 
-    def _user_file_path(self, userid: str) -> str:
-        """获取用户风格文件路径，并迁移旧文件。"""
-        safe_id = str(userid).replace("/", "_").replace("\\", "_")
-        user_dir = os.path.join(self.users_dir, safe_id)
-        os.makedirs(user_dir, exist_ok=True)
-        path = os.path.join(user_dir, "style.json")
-        legacy = os.path.join(self.legacy_styles_dir, f"{safe_id}.json")
-        if not os.path.exists(path) and os.path.exists(legacy):
-            os.replace(legacy, path)
-        return path
-
     def _load_all_from_disk(self):
         """从磁盘加载所有用户风格"""
         try:
@@ -70,16 +58,105 @@ class StyleLearner:
         except Exception as e:
             johalog_logger.error(f"加载风格数据失败: {e}")
 
+    def _legacy_style_paths(self, userid: str) -> list[str]:
+        """旧版风格文件位置：users/<QQ>/style.json 与 legacy/styles/<QQ>.json。"""
+        safe_id = str(userid).replace("/", "_").replace("\\", "_")
+        return [
+            os.path.join(self.users_dir, safe_id, "style.json"),
+            os.path.join(self.legacy_styles_dir, f"{safe_id}.json"),
+        ]
+
+    @staticmethod
+    def _archive_legacy_file(path: str) -> None:
+        """迁移完成后把旧文件改名为 .migrated 备份，避免重复迁移。"""
+        if not path or not os.path.exists(path):
+            return
+        try:
+            os.replace(path, path + ".migrated")
+        except OSError as e:
+            johalog_logger.warning(f"[风格迁移] 备份旧文件失败 {path}: {e}")
+
+    def _read_legacy_style(self, userid: str) -> tuple[dict[str, Any], str] | None:
+        for path in self._legacy_style_paths(userid):
+            if not os.path.exists(path):
+                continue
+            try:
+                with open(path, encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data, path
+            except Exception as e:
+                johalog_logger.warning(f"[风格迁移] 读取旧文件失败 {path}: {e}")
+        return None
+
+    def migrate_legacy_styles(self) -> int:
+        """把旧版 style.json 批量迁移进用户画像（profile.style）。返回迁移文件数。"""
+        from joha.managers.user_profile import user_profile_manager
+
+        candidates: set[str] = set()
+        try:
+            if os.path.isdir(self.users_dir):
+                for name in os.listdir(self.users_dir):
+                    if os.path.exists(os.path.join(self.users_dir, name, "style.json")):
+                        candidates.add(name)
+            if os.path.isdir(self.legacy_styles_dir):
+                candidates.update(
+                    name[:-5] for name in os.listdir(self.legacy_styles_dir)
+                    if name.endswith(".json")
+                )
+        except OSError as e:
+            johalog_logger.error(f"[风格迁移] 扫描旧文件失败: {e}")
+            return 0
+
+        migrated = 0
+        archived_paths: list[str] = []
+        for uid in sorted(candidates):
+            found = self._read_legacy_style(uid)
+            if not found:
+                continue
+            data, path = found
+            if not user_profile_manager.get_style(uid):
+                user_profile_manager.set_style(uid, data)
+            archived_paths.append(path)
+            migrated += 1
+        if migrated:
+            # 先确认画像已落盘，再改名备份旧文件，避免中途失败丢数据
+            user_profile_manager.save_all()
+            for path in archived_paths:
+                self._archive_legacy_file(path)
+        return migrated
+
+    @staticmethod
+    def _serialize_style(data: dict[str, Any]) -> dict[str, Any]:
+        """把内存风格数据（含 Counter）转换为可写 JSON 的副本。"""
+        style = dict(data)
+        for key in ("sentence_types", "active_hours"):
+            value = style.get(key)
+            if isinstance(value, Counter):
+                style[key] = dict(value)
+            elif isinstance(value, dict):
+                style[key] = {str(k): v for k, v in value.items()}
+        for key in ("common_particles", "sample_messages", "common_slang", "vocabulary"):
+            if isinstance(style.get(key), list):
+                style[key] = list(style[key])
+        if isinstance(style.get("punctuation_avg"), dict):
+            style["punctuation_avg"] = dict(style["punctuation_avg"])
+        return style
+
     def _load_user_from_file(self, userid: str) -> dict | None:
-        """从文件加载单个用户风格"""
-        path = self._user_file_path(userid)
-        if not os.path.exists(path):
-            return None
+        """从用户画像加载风格；画像没有时尝试读取并迁移旧 style.json。"""
+        from joha.managers.user_profile import user_profile_manager
+
+        data = user_profile_manager.get_style(userid)
+        legacy_path = None
+        if not data:
+            found = self._read_legacy_style(userid)
+            if not found:
+                return None
+            data, legacy_path = found
 
         try:
-            with open(path, encoding="utf-8") as f:
-                data = json.load(f)
-
+            data = dict(data)
             if "sentence_types" in data and isinstance(data["sentence_types"], dict):
                 data["sentence_types"] = Counter(data["sentence_types"])
 
@@ -117,9 +194,16 @@ class StyleLearner:
                     self._dirty.add(userid)
 
             self.styles[userid] = data
+            if legacy_path:
+                user_profile_manager.set_style(userid, self._serialize_style(data))
+                user_profile_manager.save_all()
+                self._archive_legacy_file(legacy_path)
+                self._dirty.discard(userid)
+            elif need_save:
+                user_profile_manager.set_style(userid, self._serialize_style(data))
             return data
         except Exception as e:
-            johalog_logger.error(f"读取用户 {userid} 风格文件失败: {e}")
+            johalog_logger.error(f"加载用户 {userid} 风格失败: {e}")
             return None
 
     def _analyze_existing_samples(self, userid: str, data: dict, samples: list[str]):
@@ -162,29 +246,36 @@ class StyleLearner:
         data["vocabulary"] = data["vocabulary"][:50]
 
     def _save_user_to_file(self, userid: str):
-        """保存单个用户风格到文件"""
+        """把单个用户的风格写回画像并落盘（原独立 style.json 已停用）"""
         if userid not in self.styles:
             return
 
         try:
-            style = self.styles[userid].copy()
-            if "sentence_types" in style and isinstance(style["sentence_types"], Counter):
-                style["sentence_types"] = dict(style["sentence_types"])
-            if "active_hours" in style and isinstance(style["active_hours"], Counter):
-                style["active_hours"] = dict(style["active_hours"])
+            from joha.managers.user_profile import user_profile_manager
 
-            path = self._user_file_path(userid)
-            atomic_write_json(path, style)
-
+            user_profile_manager.set_style(userid, self._serialize_style(self.styles[userid]))
             self._dirty.discard(userid)
+            user_profile_manager.save_all()
         except Exception as e:
             johalog_logger.error(f"保存用户 {userid} 风格失败: {e}")
 
     def save_all(self):
-        """保存所有待保存的用户风格"""
+        """保存所有待保存的用户风格到画像存储"""
         with self._lock:
-            for userid in list(self._dirty):
-                self._save_user_to_file(userid)
+            if not self._dirty:
+                return
+            try:
+                from joha.managers.user_profile import user_profile_manager
+
+                for userid in list(self._dirty):
+                    if userid in self.styles:
+                        user_profile_manager.set_style(
+                            userid, self._serialize_style(self.styles[userid]),
+                        )
+                    self._dirty.discard(userid)
+                user_profile_manager.save_all()
+            except Exception as e:
+                johalog_logger.error(f"保存用户风格失败: {e}")
 
     def analyze_message(self, message: str) -> dict[str, Any]:
         """提取风格特征（实现见 style_analyzer）"""
@@ -313,7 +404,7 @@ class StyleLearner:
 
         if userid not in self.styles:
             return ""
-        
+
         # 安全获取 message_count，默认为 0
         message_count = self.styles[userid].get("message_count", 0)
         if message_count < 3:
@@ -426,13 +517,22 @@ class StyleLearner:
         if userid in self.styles:
             del self.styles[userid]
 
-        # 删除文件
-        path = self._user_file_path(userid)
-        if os.path.exists(path):
-            try:
-                os.remove(path)
-            except Exception as e:
-                johalog_logger.error(f"删除用户 {userid} 风格文件失败: {e}")
+        try:
+            from joha.managers.user_profile import user_profile_manager
+
+            user_profile_manager.clear_style(userid)
+            user_profile_manager.save_all()
+        except Exception as e:
+            johalog_logger.error(f"清除用户 {userid} 风格数据失败: {e}")
+
+        # 同时清理尚未迁移/已备份的旧文件
+        for path in self._legacy_style_paths(userid):
+            for target in (path, path + ".migrated"):
+                if os.path.exists(target):
+                    try:
+                        os.remove(target)
+                    except OSError as e:
+                        johalog_logger.error(f"删除旧风格文件失败 {target}: {e}")
 
         self._dirty.discard(userid)
         johalog_logger.info(f"已清除用户 {userid} 的风格数据")

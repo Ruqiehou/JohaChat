@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joha.local/schemas/long_term_store.schema.json",
+  "title": "Joha 长期记忆存储文件",
+  "description": "data/instances/<实例>/memory/long_term.json 的整体结构。items 中每条记录遵循 long_term_item.schema.json。",
+  "type": "object",
+  "required": ["version", "updated_at", "items"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {"type": "integer", "const": 1},
+    "updated_at": {"type": "string"},
+    "items": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "scope", "scope_id", "content", "updated_at"],
+        "properties": {
+          "id": {"type": "string"},
+          "scope": {"type": "string", "enum": ["user", "group", "global"]},
+          "scope_id": {"type": "string"},
+          "kind": {"type": "string"},
+          "content": {"type": "string"},
+          "keywords": {"type": "array", "items": {"type": "string"}},
+          "source": {"type": "string"},
+          "user_id": {"type": "string"},
+          "group_id": {"type": "string"},
+          "created_at": {"type": "string"},
+          "updated_at": {"type": "string"}
+        }
+      }
+    }
+  }
+}

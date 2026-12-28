@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joha.local/schemas/long_term_item.schema.json",
+  "title": "Joha 长期记忆条目",
+  "description": "data/instances/<实例>/memory/long_term.json 中 items[] 的单条记录，与 joha.memory.long_term.LongTermMemory.remember() 写入结构一致。",
+  "type": "object",
+  "required": [
+    "id",
+    "scope",
+    "scope_id",
+    "kind",
+    "content",
+    "keywords",
+    "source",
+    "user_id",
+    "group_id",
+    "created_at",
+    "updated_at"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "id": {"type": "string", "minLength": 1},
+    "scope": {"type": "string", "enum": ["user", "group", "global"]},
+    "scope_id": {
+      "type": "string",
+      "description": "user 作用域为 QQ 号，group 作用域为群号，global 为空串"
+    },
+    "kind": {"type": "string", "description": "fact / preference / promise 等"},
+    "content": {"type": "string", "minLength": 1},
+    "keywords": {"type": "array", "items": {"type": "string"}},
+    "source": {"type": "string", "description": "explicit / manual 等"},
+    "user_id": {"type": "string"},
+    "group_id": {"type": "string"},
+    "created_at": {"type": "string"},
+    "updated_at": {"type": "string"}
+  }
+}

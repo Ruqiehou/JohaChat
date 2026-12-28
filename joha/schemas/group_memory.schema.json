@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joha.local/schemas/group_memory.schema.json",
+  "title": "Joha 群聊记忆记录",
+  "description": "data/instances/<实例>/memory/group_<群号>.json 的结构，由 joha.managers.group_memory.GroupMemory 维护。",
+  "type": "object",
+  "required": ["group_id", "summary", "topics", "facts", "updated_at", "version"],
+  "additionalProperties": false,
+  "properties": {
+    "group_id": {"type": "string", "description": "群号"},
+    "summary": {"type": "string", "description": "群聊氛围/主题摘要，约 100 字以内"},
+    "topics": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 10,
+      "description": "近期话题标签"
+    },
+    "facts": {
+      "type": "array",
+      "items": {"type": "string"},
+      "maxItems": 50,
+      "description": "群内长期事实（约定、成员偏好、重要事件等）"
+    },
+    "updated_at": {"type": "string", "description": "最近更新时间 YYYY-MM-DD HH:MM:SS"},
+    "version": {"type": "integer", "const": 1, "description": "群记忆结构版本"}
+  }
+}

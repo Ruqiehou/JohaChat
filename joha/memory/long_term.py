@@ -67,6 +67,13 @@ def _clip(text: str) -> str:
     return text[:MAX_CLIP] + "..." if len(text) > MAX_CLIP else text
 
 
+def _user_label(user_id: str) -> str:
+    """用户级条目的展示标签：有昵称时带上昵称，否则退回 QQ 号。"""
+    from joha.managers.user_profile import speaker_label
+
+    return speaker_label(user_id)
+
+
 class LongTermMemory:
 
     def __init__(self, path: str | None = None):
@@ -208,7 +215,7 @@ class LongTermMemory:
             scope = item.get("scope")
             label = labels.get(scope, "")
             if scope == "user":
-                label = f"用户{item.get('scope_id')}"
+                label = _user_label(str(item.get("scope_id") or ""))
             lines.append(f"- {label}：{_clip(item.get('content', ''))}")
         return "\n".join(lines)
 
@@ -216,6 +223,18 @@ class LongTermMemory:
                    user_id: str | None = None, limit: int = 20) -> list[dict]:
         items = [item for item in list(self._load())
                  if self._visible(item, group_id, user_id)]
+        items.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
+        return items[:limit]
+
+    def list_user_items(self, user_id: str, limit: int = 20) -> list[dict]:
+        """列出某个用户作用域的全部长期记忆（不依赖当前群，供个人档案展示）。"""
+        uid = str(user_id or "")
+        if not uid:
+            return []
+        items = [
+            item for item in list(self._load())
+            if item.get("scope") == "user" and str(item.get("scope_id", "")) == uid
+        ]
         items.sort(key=lambda item: item.get("updated_at", ""), reverse=True)
         return items[:limit]
 

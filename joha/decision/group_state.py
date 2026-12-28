@@ -175,6 +175,11 @@ class GroupStateManager:
                 self._states[group_id] = state
             return self._states[group_id]
 
+    def peek(self, group_id: str) -> GroupState | None:
+        """只读查询已有群状态；不存在返回 None，不创建。"""
+        with self._lock:
+            return self._states.get(str(group_id))
+
     def record_message(self, group_id: str, user_id: str, text: str, is_bot: bool = False):
         with self._lock:
             state = self.get(group_id)

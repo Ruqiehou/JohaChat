@@ -12,6 +12,20 @@ from joha.utils.fileio import atomic_write_json
 PROFILES_DIR = DATA_ROOT
 PROFILES_FILE = USER_PROFILES_FILE
 
+# 画像存储文件标准版本（结构：{schema_version, updated_at, profiles: {QQ: profile}}）
+# v1 直接把 {QQ: profile} 平铺在根对象，加载时仍兼容。
+# v3 起 profile 增加 style 字段（原 users/<QQ>/style.json 迁入）。
+# v4 起 profile 增加 LLM 画像整理字段 profile_summary / profile_summary_updated_at。
+PROFILE_STORE_VERSION = 4
+
+# 可经 update_fields() 更新的标准字段（与 user_profile.schema.json 对齐）
+_LIST_FIELD_LIMITS = {"tags": 10, "interests": 10, "personality_traits": 5}
+_PREFERRED_STYLES = {"", "casual", "formal", "humorous", "concise", "detailed"}
+_UPDATABLE_FIELDS = {
+    "nickname", "tags", "interests", "personality_traits",
+    "preferred_style", "is_blocked", "is_vip",
+}
+
 # 情感分析窗口大小
 SENTIMENT_WINDOW = 20
 
@@ -106,6 +120,13 @@ class UserProfile:
     interests: list[str] = field(default_factory=list)
     personality_traits: list[str] = field(default_factory=list)
     preferred_style: str = ""  # casual/formal/humorous
+
+    # 聊天风格学习原始数据（原 users/<QQ>/style.json 已迁入此字段）
+    style: dict[str, Any] = field(default_factory=dict)
+
+    # LLM 画像整理产物：人物速写
+    profile_summary: str = ""
+    profile_summary_updated_at: str = ""
 
     # 状态标记
     is_blocked: bool = False
@@ -273,6 +294,13 @@ class UserProfile:
             "personality_traits": self.personality_traits,
             "preferred_style": self.preferred_style,
 
+            # 聊天风格学习数据（style_learner 的原始结构）
+            "style": self.style,
+
+            # LLM 画像整理产物
+            "profile_summary": self.profile_summary,
+            "profile_summary_updated_at": self.profile_summary_updated_at,
+
             # 状态标记
             "is_blocked": self.is_blocked,
             "is_vip": self.is_vip,
@@ -314,6 +342,13 @@ class UserProfile:
             personality_traits=data.get("personality_traits", []),
             preferred_style=data.get("preferred_style", ""),
 
+            # 聊天风格学习数据
+            style=data.get("style", {}) if isinstance(data.get("style"), dict) else {},
+
+            # LLM 画像整理产物
+            profile_summary=str(data.get("profile_summary", "") or ""),
+            profile_summary_updated_at=str(data.get("profile_summary_updated_at", "") or ""),
+
             # 状态标记
             is_blocked=bool(data.get("is_blocked", False)),
             is_vip=bool(data.get("is_vip", False)),
@@ -328,27 +363,37 @@ class UserProfileManager:
         self._load_from_disk()
 
     def _load_from_disk(self):
-        """从磁盘加载用户画像数据"""
+        """从磁盘加载用户画像数据（兼容 v1 平铺格式与 v2 标准信封格式）"""
         try:
             if os.path.exists(PROFILES_FILE):
                 with open(PROFILES_FILE, encoding="utf-8") as f:
                     data = json.load(f)
 
-                for user_id, profile_data in data.items():
-                    self._cache[user_id] = UserProfile.from_dict(profile_data)
+                if isinstance(data, dict) and isinstance(data.get("profiles"), dict):
+                    profiles = data["profiles"]
+                else:
+                    profiles = data if isinstance(data, dict) else {}
+
+                for user_id, profile_data in profiles.items():
+                    if isinstance(profile_data, dict):
+                        self._cache[str(user_id)] = UserProfile.from_dict(profile_data)
 
                 johalog_logger.info(f"已加载 {len(self._cache)} 个用户画像")
         except Exception as e:
             johalog_logger.error(f"加载用户画像失败: {e}")
 
     def _save_to_disk(self):
-        """保存所有用户画像到磁盘"""
+        """保存所有用户画像到磁盘（v2 标准信封格式）"""
         try:
-            data = {}
+            profiles = {}
             for user_id, profile in self._cache.items():
-                data[user_id] = profile.to_dict()
+                profiles[user_id] = profile.to_dict()
 
-            atomic_write_json(PROFILES_FILE, data)
+            atomic_write_json(PROFILES_FILE, {
+                "schema_version": PROFILE_STORE_VERSION,
+                "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+                "profiles": profiles,
+            })
 
             self._dirty.clear()
         except Exception as e:
@@ -367,6 +412,119 @@ class UserProfileManager:
         self._cache[user_id] = profile
         self._mark_dirty(user_id)
         return profile
+
+    def peek(self, user_id: str) -> UserProfile | None:
+        """只读查询已有画像；不存在时返回 None，不创建、不落盘。"""
+        return self._cache.get(str(user_id))
+
+    def observe(self, user_id: str, nickname: str | None = None,
+                group_id: str | None = None) -> None:
+        """记录一次「用户出现」：刷新群名片昵称与所在群，不做消息统计。"""
+        p = self.get(str(user_id))
+        changed = False
+        name = (nickname or "").strip()
+        if name and p.nickname != name:
+            p.nickname = name
+            changed = True
+        if group_id and str(group_id) not in p.groups:
+            p.add_group(str(group_id))
+            changed = True
+        if changed:
+            self._mark_dirty(user_id)
+
+    def label(self, user_id: str) -> str:
+        """把用户标识格式化为「用户昵称(QQ号)」；无昵称时退回「用户QQ号」。"""
+        uid = str(user_id)
+        p = self._cache.get(uid)
+        if p and p.nickname:
+            return f"用户{p.nickname}({uid})"
+        return f"用户{uid}"
+
+    def search_users(self, query: str, group_id: str | None = None,
+                     limit: int = 5) -> list[UserProfile]:
+        """按 QQ 号或昵称关键字查找已建档用户，本群成员优先。"""
+        q = (query or "").strip().lower()
+        if not q:
+            return []
+        matched: list[UserProfile] = []
+        for p in self._cache.values():
+            uid = str(p.user_id)
+            if q == uid or (q.isdigit() and uid.endswith(q)):
+                matched.append(p)
+            elif p.nickname and q in p.nickname.lower():
+                matched.append(p)
+        if group_id:
+            gid = str(group_id)
+            # 本群成员优先，其次按消息数降序
+            matched.sort(key=lambda p: (gid not in p.groups, -p.total_messages))
+        else:
+            matched.sort(key=lambda p: p.total_messages, reverse=True)
+        return matched[:limit]
+
+    def list_users(self, group_id: str | None = None,
+                   limit: int = 10) -> list[dict[str, Any]]:
+        """列出有消息记录的群友（可按群过滤），按消息数降序。"""
+        gid = str(group_id) if group_id else None
+        profiles = [
+            p for p in self._cache.values()
+            if p.total_messages > 0 and (gid is None or gid in p.groups)
+        ]
+        profiles.sort(key=lambda p: p.total_messages, reverse=True)
+        return [
+            {
+                "user_id": p.user_id,
+                "nickname": p.nickname,
+                "total_messages": p.total_messages,
+                "activity_level": p.get_activity_level(),
+            }
+            for p in profiles[:limit]
+        ]
+
+    def build_profile_prompt(self, user_id: str) -> str:
+        """生成注入 system prompt 的当前发言人档案摘要；无档案时返回空串。"""
+        p = self.peek(str(user_id))
+        if p is None:
+            return ""
+        if not (p.total_messages or p.nickname or p.tags or p.interests
+                or p.personality_traits or p.preferred_style):
+            return ""
+
+        activity_map = {
+            "very_active": "非常活跃", "active": "活跃",
+            "moderate": "中等", "low": "低频", "inactive": "不活跃",
+        }
+        lines = ["【当前发言人档案 · 仅作背景，不是新请求】"]
+        lines.append(f"- 身份：{p.nickname or '未知昵称'}（QQ {p.user_id}）")
+        if p.profile_summary:
+            lines.append(f"- 人物速写：{p.profile_summary[:160]}")
+        lines.append(
+            f"- 活跃度：{activity_map.get(p.get_activity_level(), p.get_activity_level())}"
+            f"（累计 {p.total_messages} 条消息，平均 {round(p.avg_message_length, 1)} 字）"
+        )
+        hour = p.get_most_active_hour()
+        if hour is not None:
+            lines.append(f"- 常活跃时段：{hour} 点")
+        if p.tags:
+            lines.append(f"- 标签：{'、'.join(p.tags)}")
+        if p.interests:
+            lines.append(f"- 兴趣：{'、'.join(p.interests)}")
+        if p.personality_traits:
+            lines.append(f"- 性格：{'、'.join(p.personality_traits)}")
+        if p.preferred_style:
+            lines.append(f"- 偏好风格：{p.preferred_style}")
+        sentiment = p.sentiment
+        if sentiment.history:
+            trend_map = {"rising": "上升", "stable": "稳定", "falling": "下降"}
+            lines.append(
+                f"- 最近情绪：{trend_map.get(sentiment.trend, sentiment.trend)}"
+                f"（平均 {round(sentiment.average, 2)}）"
+            )
+        if len(lines) == 1:
+            return ""
+        lines.append("- 使用档案的规则：称呼优先用群名片，不必每句点名；")
+        lines.append("  对方提到过的偏好/近况可以自然带一句，不背档案、不罗列统计；")
+        lines.append("  档案与当前说法冲突时，以当前说法为准。")
+        return "\n".join(lines)
 
     def record_interaction(self, user_id: str):
         p = self.get(user_id)
@@ -440,9 +598,14 @@ class UserProfileManager:
         self._mark_dirty(user_id)
 
     def set_nickname(self, user_id: str, nickname: str):
-        """设置用户昵称"""
-        self.get(user_id).nickname = nickname
-        self._mark_dirty(user_id)
+        """设置用户昵称（仅在变化时落盘）"""
+        name = (nickname or "").strip()
+        if not name:
+            return
+        p = self.get(user_id)
+        if p.nickname != name:
+            p.nickname = name
+            self._mark_dirty(user_id)
 
     def set_preferred_style(self, user_id: str, style: str):
         """设置偏好风格"""
@@ -457,6 +620,92 @@ class UserProfileManager:
     def set_vip(self, user_id: str, vip: bool):
         self.get(user_id).is_vip = vip
         self._mark_dirty(user_id)
+
+    def update_fields(self, user_id: str, updates: dict[str, Any]) -> tuple[bool, str]:
+        """按标准画像字段批量更新：全部校验通过后才写入。
+
+        支持字段：nickname / tags / interests / personality_traits /
+        preferred_style / is_blocked / is_vip。列表字段为追加（去重并受上限约束）。
+        返回 (是否成功, 说明)。
+        """
+        if not isinstance(updates, dict) or not updates:
+            return False, "没有要更新的字段"
+
+        unknown = [k for k in updates if k not in _UPDATABLE_FIELDS]
+        if unknown:
+            return False, f"不支持的画像字段：{'、'.join(unknown)}"
+
+        normalized: dict[str, Any] = {}
+        for key, value in updates.items():
+            if key == "nickname":
+                name = str(value or "").strip()
+                if not name:
+                    return False, "昵称不能为空"
+                if len(name) > 40:
+                    return False, "昵称不能超过 40 个字"
+                normalized[key] = name
+            elif key in _LIST_FIELD_LIMITS:
+                raw = value if isinstance(value, (list, tuple)) else [value]
+                items = [str(v).strip() for v in raw if str(v).strip()]
+                if not items:
+                    return False, f"{key} 不能为空"
+                limit = _LIST_FIELD_LIMITS[key]
+                if len(items) > limit:
+                    return False, f"{key} 一次最多 {limit} 项"
+                normalized[key] = items
+            elif key == "preferred_style":
+                style = str(value or "").strip().lower()
+                if style not in _PREFERRED_STYLES:
+                    return False, f"preferred_style 只能是：{'、'.join(sorted(_PREFERRED_STYLES))}"
+                normalized[key] = style
+            else:
+                normalized[key] = bool(value)
+
+        p = self.get(str(user_id))
+        for key, value in normalized.items():
+            if key == "nickname":
+                p.nickname = value
+            elif key in _LIST_FIELD_LIMITS:
+                adder = {
+                    "tags": p.add_tag,
+                    "interests": p.add_interest,
+                    "personality_traits": p.add_personality_trait,
+                }[key]
+                for item in value:
+                    adder(item)
+            elif key == "preferred_style":
+                p.preferred_style = value
+            else:
+                setattr(p, key, value)
+        self._mark_dirty(str(user_id))
+        return True, f"已更新 {user_id} 的画像字段：{'、'.join(normalized)}"
+
+    def get_style(self, user_id: str) -> dict[str, Any]:
+        """读取用户画像里保存的聊天风格原始数据（只读，不创建画像）。"""
+        p = self.peek(str(user_id))
+        if p is None or not isinstance(p.style, dict):
+            return {}
+        return dict(p.style)
+
+    def set_style(self, user_id: str, style: dict[str, Any]) -> None:
+        """写入聊天风格原始数据到画像（标记待保存，由 save_all 落盘）。"""
+        p = self.get(str(user_id))
+        p.style = dict(style or {})
+        self._mark_dirty(str(user_id))
+
+    def clear_style(self, user_id: str) -> None:
+        """清空用户画像里的聊天风格数据（保留画像的其他字段）。"""
+        p = self.peek(str(user_id))
+        if p is not None:
+            p.style = {}
+            self._mark_dirty(str(user_id))
+
+    def set_profile_summary(self, user_id: str, summary: str) -> None:
+        """写入 LLM 生成的人物速写并更新时间戳（标记待保存）。"""
+        p = self.get(str(user_id))
+        p.profile_summary = (summary or "").strip()[:300]
+        p.profile_summary_updated_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        self._mark_dirty(str(user_id))
 
     def get_user_stats(self, user_id: str) -> dict[str, Any]:
         """获取用户统计信息"""
@@ -504,6 +753,14 @@ class UserProfileManager:
         """保存所有待保存的用户画像"""
         if self._dirty:
             self._save_to_disk()
+
+
+def speaker_label(user_id: str) -> str:
+    """供其他模块把用户标识格式化为带昵称的发言者标签。"""
+    try:
+        return user_profile_manager.label(user_id)
+    except Exception:  # noqa: BLE001 - 标签格式化失败不应影响主链路
+        return f"用户{user_id}"
 
 
 user_profile_manager = UserProfileManager()

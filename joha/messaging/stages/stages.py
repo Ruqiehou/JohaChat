@@ -42,6 +42,15 @@ async def _do_learn(app_ctx, user_id: str, message: str, group_id: str | None) -
     except Exception as e:
         tprint("debug", f"[学习] 失败: {e}")
 
+    # 群消息学习完再按节流触发画像整理（后台任务内，失败静默）
+    if group_id and app_ctx is not None:
+        try:
+            from joha.managers.profile_refresher import profile_refresher
+
+            await profile_refresher.maybe_refresh(group_id, app_ctx)
+        except Exception as e:
+            tprint("debug", f"[画像整理] 触发失败: {e}")
+
 
 # ═══════════════════════════════════════════════════════════════════════
 # Stage 2：DecideStage —— 群模式 + 决策流水线
@@ -237,7 +246,7 @@ def generate_stage() -> StageFn:
                 ),
                 timeout=60.0,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             tprint("warning", f"[AI] 生成超时 群{ctx.group_id}")
             terminal.warning("生成超时", "AI")
             return False

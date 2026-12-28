@@ -66,6 +66,7 @@ def test_neutral_state_does_not_change_probability(patched):
 def test_apply_is_step_limited(controller):
     controller.apply_evaluation(GROUP, energy=1.0, talkativeness=0.0, mood="兴奋")
     energy, talkativeness = controller.snapshot(GROUP)
+    # 真实时间衰减会在两次调用之间产生极小偏差，容差放宽到 1e-3 仍足以验证单步上限
     assert energy == pytest.approx(BASELINE + 0.15, abs=1e-3)
     assert talkativeness == pytest.approx(BASELINE - 0.15, abs=1e-3)
 

@@ -1,0 +1,177 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://joha.local/schemas/group_dossier.schema.json",
+  "title": "Joha 群档案（标准 JSON）",
+  "description": "整合群记忆、群长期记忆、群模式、人设绑定、群状态统计、自主活跃度、活跃成员与对话流统计的统一群档案。由 joha.managers.group_dossier.build_group_dossier() 生成。",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "generated_at",
+    "group_id",
+    "persona",
+    "mode",
+    "memory",
+    "long_term",
+    "stats",
+    "autonomy",
+    "members",
+    "conversation"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "schema_version": {"type": "integer", "const": 1, "description": "群档案标准版本号"},
+    "generated_at": {"type": "string", "description": "生成时间 YYYY-MM-DD HH:MM:SS"},
+    "group_id": {"type": "string", "description": "群号"},
+    "persona": {"$ref": "#/$defs/persona"},
+    "mode": {"$ref": "#/$defs/mode"},
+    "memory": {"$ref": "#/$defs/memory"},
+    "long_term": {
+      "type": "array",
+      "description": "群作用域长期记忆条目（最多 50 条）",
+      "items": {"$ref": "#/$defs/memory_item"}
+    },
+    "stats": {"$ref": "#/$defs/stats"},
+    "autonomy": {"$ref": "#/$defs/autonomy"},
+    "members": {
+      "type": "array",
+      "description": "本群活跃成员（按消息数排序，最多 10 人）",
+      "items": {"$ref": "#/$defs/member"}
+    },
+    "conversation": {"$ref": "#/$defs/conversation"}
+  },
+  "$defs": {
+    "persona": {
+      "type": "object",
+      "required": ["name", "display_name", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string", "description": "生效人设 id"},
+        "display_name": {"type": "string"},
+        "source": {
+          "type": "string",
+          "enum": ["group_binding", "global"],
+          "description": "group_binding=群绑定，global=全局活跃人设"
+        }
+      }
+    },
+    "mode": {
+      "type": "object",
+      "required": ["value", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "value": {"type": "string", "enum": ["active", "passive", "unrestricted"]},
+        "source": {
+          "type": "string",
+          "enum": ["group", "global"],
+          "description": "group=群单独配置，global=沿用全局模式"
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "required": ["summary", "topics", "facts", "updated_at"],
+      "additionalProperties": false,
+      "properties": {
+        "summary": {"type": "string"},
+        "topics": {"type": "array", "items": {"type": "string"}},
+        "facts": {"type": "array", "items": {"type": "string"}},
+        "updated_at": {"type": "string"}
+      }
+    },
+    "memory_item": {
+      "type": "object",
+      "required": ["id", "content", "kind", "source", "updated_at"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "content": {"type": "string"},
+        "kind": {"type": "string", "description": "fact / preference / promise 等"},
+        "source": {"type": "string", "description": "explicit / manual 等"},
+        "updated_at": {"type": "string"}
+      }
+    },
+    "topic": {
+      "type": "object",
+      "required": ["topic", "count"],
+      "additionalProperties": false,
+      "properties": {
+        "topic": {"type": "string"},
+        "count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "stats": {
+      "type": "object",
+      "required": [
+        "total_messages",
+        "bot_replies",
+        "last_active_ts",
+        "msg_per_minute",
+        "msg_per_5min",
+        "is_active_conversation",
+        "top_topics"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "total_messages": {"type": "integer", "minimum": 0},
+        "bot_replies": {"type": "integer", "minimum": 0},
+        "last_active_ts": {"type": "number", "minimum": 0},
+        "msg_per_minute": {"type": "number", "minimum": 0},
+        "msg_per_5min": {"type": "number", "minimum": 0},
+        "is_active_conversation": {"type": "boolean"},
+        "top_topics": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/topic"}
+        }
+      }
+    },
+    "autonomy": {
+      "type": "object",
+      "required": [
+        "enabled",
+        "energy",
+        "talkativeness",
+        "mood",
+        "logit_bonus",
+        "threshold_delta",
+        "cooldown_scale"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "energy": {"type": "number", "minimum": 0, "maximum": 1},
+        "talkativeness": {"type": "number", "minimum": 0, "maximum": 1},
+        "mood": {"type": "string"},
+        "logit_bonus": {"type": "number"},
+        "threshold_delta": {"type": "number"},
+        "cooldown_scale": {"type": "number"}
+      }
+    },
+    "member": {
+      "type": "object",
+      "required": ["user_id", "nickname", "total_messages", "activity_level"],
+      "additionalProperties": false,
+      "properties": {
+        "user_id": {"type": "string"},
+        "nickname": {"type": "string"},
+        "total_messages": {"type": "integer", "minimum": 0},
+        "activity_level": {
+          "type": "string",
+          "enum": ["inactive", "low", "moderate", "active", "very_active"]
+        }
+      }
+    },
+    "conversation": {
+      "type": "object",
+      "required": ["stored_messages", "unique_users", "last_message_at"],
+      "additionalProperties": false,
+      "properties": {
+        "stored_messages": {"type": "integer", "minimum": 0},
+        "unique_users": {"type": "integer", "minimum": 0},
+        "last_message_at": {
+          "type": ["string", "null"],
+          "description": "最近一条已存群消息的时间，无消息时为 null"
+        }
+      }
+    }
+  }
+}

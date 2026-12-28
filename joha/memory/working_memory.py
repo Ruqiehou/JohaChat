@@ -117,7 +117,7 @@ class WorkingMemory:
         if speakers:
             ordered = sorted(speakers.items(), key=lambda kv: kv[1], reverse=True)
             speaker_text = "、".join(
-                f"用户{uid}×{count}" for uid, count in ordered[:MAX_SPEAKERS]
+                f"{self._name(uid)}×{count}" for uid, count in ordered[:MAX_SPEAKERS]
             )
             lines.append(
                 f"- 最近 {data['window']} 条消息：{speaker_text}；你自己发言 {data['bot_count']} 条"
@@ -137,7 +137,7 @@ class WorkingMemory:
         pending = data["pending_questions"]
         if pending:
             questions = "、".join(
-                f"用户{q['user_id']}「{self._clip(q['text'])}」" for q in pending
+                f"{self._name(q['user_id'])}「{self._clip(q['text'])}」" for q in pending
             )
             lines.append(f"- 你最后回复之后还没接住的问题：{questions}")
         elif data["bot_count"]:
@@ -146,10 +146,20 @@ class WorkingMemory:
         recent = data["current_user_recent"]
         if recent:
             quoted = "；".join(f"「{self._clip(t)}」" for t in recent)
-            lines.append(f"- 当前用户 {current_user_id} 最近还说过：{quoted}")
+            lines.append(f"- 当前用户 {self._name(current_user_id)} 最近还说过：{quoted}")
 
         lines.append("- 只回应【当前用户主要请求】，以上历史不要逐条回答。")
         return "\n".join(lines)
+
+    @staticmethod
+    def _name(user_id: str) -> str:
+        """发言人标签：有昵称用昵称，无昵称退回「用户QQ号」。"""
+        try:
+            from joha.managers.user_profile import speaker_label
+
+            return speaker_label(user_id)
+        except Exception:  # noqa: BLE001 - 标签失败不影响记忆块生成
+            return f"用户{user_id}"
 
     @staticmethod
     def _clip(text: str) -> str:
