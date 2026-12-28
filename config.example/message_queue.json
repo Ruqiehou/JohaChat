@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "merge_window": 120.0,
+  "max_queue_size": 5,
+  "min_messages_to_merge": 2,
+  "idle_timeout": 10.0,
+  "description": "消息队列配置：idle_timeout为无新消息超时（秒），队列中有消息但在此时间内没有新消息则立即处理",
+  "llm": {
+    "enabled": false,
+    "description": "消息队列智能合并：已禁用LLM判断，使用规则判定（按时间间隔和用户分组）"
+  }
+}

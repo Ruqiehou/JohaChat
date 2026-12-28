@@ -16,11 +16,13 @@ import random
 import re
 
 from joha.config.logger import tprint
-from joha.config.paths import MAIN_CONFIG_FILE
+from joha.config.paths import MAIN_CONFIG_FILE, MESSAGE_SPLIT_FILE
 
-# ── 配置（按 mtime 热读，改 config.json 即生效）───────────────────────────
+# ── 配置（按 mtime 热读，改 message_split.json 即生效）────────────────────
+# 优先读独立文件 message_split.json；不存在时回退到 config.json 的同名段。
 
 _CACHE_MTIME: float = -1.0
+_CACHE_PATH: str = ""
 _CACHE_CFG: dict = {}
 
 _DEFAULTS: dict = {
@@ -53,21 +55,25 @@ _SPLIT_PROMPT = """你是一个聊天消息断句助手。把下面这段回复�
 
 
 def _load_cfg() -> dict:
-    global _CACHE_MTIME, _CACHE_CFG
+    global _CACHE_MTIME, _CACHE_PATH, _CACHE_CFG
     try:
-        if not os.path.exists(MAIN_CONFIG_FILE):
+        # 拆分文件优先；主配置仅在拆分文件缺失时作为旧布局回退
+        path = MESSAGE_SPLIT_FILE if os.path.exists(MESSAGE_SPLIT_FILE) else MAIN_CONFIG_FILE
+        if not os.path.exists(path):
             return dict(_DEFAULTS)
-        mtime = os.path.getmtime(MAIN_CONFIG_FILE)
-        if mtime == _CACHE_MTIME:
+        mtime = os.path.getmtime(path)
+        if mtime == _CACHE_MTIME and path == _CACHE_PATH:
             return _CACHE_CFG
-        with open(MAIN_CONFIG_FILE, encoding="utf-8") as f:
+        with open(path, encoding="utf-8") as f:
             data = json.load(f)
-        section = data.get("message_split") or {}
+        # 独立文件内容即该段本身；主配置回退时取 message_split 段
+        section = data if path == MESSAGE_SPLIT_FILE else (data.get("message_split") or {})
         cfg = dict(_DEFAULTS)
         if isinstance(section, dict):
             cfg.update(section)
         _CACHE_CFG = cfg
         _CACHE_MTIME = mtime
+        _CACHE_PATH = path
         return cfg
     except Exception as e:  # noqa: BLE001 - 配置异常退回默认值，不影响发送
         tprint("debug", f"[分句] 配置读取失败，使用默认值: {e}")

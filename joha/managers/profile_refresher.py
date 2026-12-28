@@ -5,7 +5,7 @@
 - 写入前由代码做长度/上限校验，标签类字段只做合并追加，不覆盖手动维护值
 - 生成/更新 ``profile_summary``（人物速写）、兴趣、性格、标签、偏好风格
 
-配置见 ``config.json`` 的 ``profile_refresh`` 段（缺省用 DEFAULTS）。
+配置见 ``config/profile_refresh.json``（缺省用 DEFAULTS）。
 """
 from __future__ import annotations
 

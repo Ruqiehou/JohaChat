@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "min_interval": 1800,
+  "min_messages": 20,
+  "max_messages": 80,
+  "max_users": 5,
+  "max_user_messages": 30,
+  "min_user_messages": 3,
+  "temperature": 0.3,
+  "max_tokens": 600,
+  "description": "画像后台整理：按群节流，由 LLM 汇总活跃成员的人物速写/兴趣/性格/标签/偏好风格"
+}

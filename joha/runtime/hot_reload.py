@@ -134,6 +134,13 @@ class JohaFileHandler(FileSystemEventHandler):
                 from joha.config.config_manager import config
                 config.load()
                 terminal.info("已重新加载主配置文件", "热重载")
+            elif file_name in (
+                'message_queue.json', 'message_split.json',
+                'profile_refresh.json', 'bot.json',
+            ):
+                from joha.config.config_manager import config
+                config.load()
+                terminal.info(f"已重新加载配置段 {file_name}", "热重载")
             elif file_name == 'config.yaml':
                 terminal.info("全局配置文件已更新，将在下次使用时自动加载", "热重载")
             elif file_name == 'connection.yaml':

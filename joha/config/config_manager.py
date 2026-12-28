@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from joha.config.logger import tprint
-from joha.config.paths import RUNTIME_CONFIG_DIR
+from joha.config.paths import (
+    BOT_CONFIG_FILE,
+    MAIN_CONFIG_FILE,
+    MESSAGE_QUEUE_FILE,
+    MESSAGE_SPLIT_FILE,
+    PROFILE_REFRESH_FILE,
+)
 from joha.utils.fileio import atomic_write_json
 
 # 环境变量引用：${VAR} 或 ${VAR:-默认值}
@@ -43,19 +49,52 @@ def expand_env_refs(value: Any) -> Any:
 
 
 class ConfigManager:
-    """配置管理器（线程安全）"""
+    """配置管理器（线程安全）
+
+    配置按内容拆分到多个文件：
+    - ``config.json``：LLM 核心（``chat-llm`` / ``vl-llm``）
+    - ``message_queue.json`` / ``message_split.json`` /
+      ``profile_refresh.json`` / ``bot.json``：各功能段，内容即该段本身
+
+    读取时合并为同一棵配置树，点号路径用法不变；
+    写入时按段归属分别落盘，不会把拆分段落写回 ``config.json``。
+    兼容旧布局：拆分文件不存在时，仍从 ``config.json`` 读取同名段。
+    """
+
+    #: 拆分出去的配置段 -> 独立配置文件
+    SECTION_FILES: dict[str, str] = {
+        "message_queue": MESSAGE_QUEUE_FILE,
+        "message_split": MESSAGE_SPLIT_FILE,
+        "profile_refresh": PROFILE_REFRESH_FILE,
+        "bot": BOT_CONFIG_FILE,
+    }
 
     def __init__(self, config_path: str = None):
-        self.config_path = Path(config_path) if config_path else Path(RUNTIME_CONFIG_DIR) / "config.json"
+        self.config_path = Path(config_path) if config_path else Path(MAIN_CONFIG_FILE)
+        config_dir = self.config_path.parent
+        self._section_paths: dict[str, Path] = {
+            key: config_dir / Path(path).name for key, path in self.SECTION_FILES.items()
+        }
         self._config: dict[str, Any] = {}
         self._config_lock = threading.RLock()
-        self._last_mtime: float = 0  # 文件最后修改时间缓存
+        self._last_mtime: float = 0  # 主配置文件最后修改时间缓存
+        self._last_signature: tuple | None = None  # 全部配置文件 mtime 快照
         self._tool_config: dict[str, Any] = {}
         self._tool_config_lock = threading.RLock()
-        self._tool_config_path = self.config_path.parent / "tool_config.json"
+        self._tool_config_path = config_dir / "tool_config.json"
         self._tool_config_mtime: float = 0
         self.load()
         self.load_tool_config()
+
+    def _files_signature(self) -> tuple:
+        """全部配置文件（主配置 + 各拆分段）的 mtime 快照。"""
+        signature = []
+        for path in (self.config_path, *self._section_paths.values()):
+            try:
+                signature.append(path.stat().st_mtime)
+            except OSError:
+                signature.append(None)
+        return tuple(signature)
 
     def load_tool_config(self) -> None:
         """加载独立工具配置文件。"""
@@ -90,21 +129,43 @@ class ConfigManager:
     # ==================== 基础操作 ====================
 
     def load(self) -> None:
-        """加载配置文件（带 mtime 缓存：文件未变更时跳过读取）"""
+        """加载配置文件（带 mtime 缓存：所有配置文件均未变更时跳过读取）"""
         with self._config_lock:
-            if not self.config_path.exists():
-                self._config = {}
-                return
+            signature = self._files_signature()
+            if signature == self._last_signature and self._config:
+                return  # 文件未变更，使用缓存
+
+            merged: dict[str, Any] = {}
+            if self.config_path.exists():
+                try:
+                    with open(self.config_path, encoding='utf-8') as f:
+                        data = json.load(f)
+                    if isinstance(data, dict):
+                        merged = data
+                except json.JSONDecodeError as e:
+                    tprint("warning", f"警告: 配置文件格式错误: {e}")
+
+            # 拆分段文件存在时覆盖主配置中的同名段；不存在则保留主配置里的旧写法
+            for key, path in self._section_paths.items():
+                if not path.exists():
+                    continue
+                try:
+                    with open(path, encoding='utf-8') as f:
+                        section = json.load(f)
+                except json.JSONDecodeError as e:
+                    tprint("warning", f"警告: 配置文件 {path.name} 格式错误: {e}")
+                    continue
+                if not isinstance(section, dict):
+                    tprint("warning", f"警告: 配置文件 {path.name} 内容必须是对象")
+                    continue
+                merged[key] = section
+
+            self._config = merged
+            self._last_signature = signature
             try:
-                current_mtime = self.config_path.stat().st_mtime
-                if current_mtime <= self._last_mtime and self._config:
-                    return  # 文件未变更，使用缓存
-                with open(self.config_path, encoding='utf-8') as f:
-                    self._config = json.load(f)
-                self._last_mtime = current_mtime
-            except json.JSONDecodeError as e:
-                tprint("warning", f"警告: 配置文件格式错误: {e}")
-                self._config = {}
+                self._last_mtime = self.config_path.stat().st_mtime
+            except OSError:
+                self._last_mtime = 0
 
     def _get_nested_value(self, path: str) -> Any:
         """获取嵌套配置值（读取时展开 ${ENV_VAR} 引用）"""
@@ -139,9 +200,23 @@ class ConfigManager:
             self._set_nested_value(key, value)
 
     def save(self) -> None:
-        """保存配置文件"""
+        """保存配置：拆分段写入各自文件，其余写入主配置文件"""
         with self._config_lock:
-            atomic_write_json(self.config_path, self._config)
+            main_config = dict(self._config)
+            for key, path in self._section_paths.items():
+                if not path.exists():
+                    continue  # 未拆分（沿用旧布局），仍留在主配置里
+                section = main_config.pop(key, None)
+                if section is None:
+                    continue
+                atomic_write_json(path, section)
+            atomic_write_json(self.config_path, main_config)
+            # 落盘后刷新 mtime 快照，避免紧接着的 load 又读一遍
+            self._last_signature = self._files_signature()
+            try:
+                self._last_mtime = self.config_path.stat().st_mtime
+            except OSError:
+                self._last_mtime = 0
 
     def get_nested(self, *keys, default=None):
         """获取多层嵌套配置（变参版本）"""

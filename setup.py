@@ -326,7 +326,7 @@ def print_steps() -> None:
         "2. 在项目根目录执行：python -m pip install -r requirements.txt",
         "3. 如需网页截图功能，执行：python -m playwright install chromium",
         "4. 编辑 config/connection.yaml：设置顶层 adapter（napcat 或 snowluma），并在对应段填写 bt_uin、ws_uri、ws_token；多实例时在 instances 下配置并指定 active_instance。",
-        "5. 编辑 config/config.json：设置 chat-llm.active_provider，并确保对应 provider 的 api_key、base_url、model 完整。",
+        "5. 编辑 config/config.json：设置 chat-llm.active_provider，并确保对应 provider 的 api_key、base_url、model 完整。其余功能段已拆到 config/message_queue.json、message_split.json、profile_refresh.json、bot.json（缺失时自动回退到 config.json 的同名段）。",
         "6. 启动 NapCat 或 SnowLuma，并确保其 OneBot WebSocket 服务已开启。",
         "7. 回到项目根目录执行：python setup.py --check，确认没有 [ERR]。",
         "8. 启动机器人：python run.py",

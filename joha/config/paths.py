@@ -142,12 +142,17 @@ STYLES_DIR = os.path.join(LEGACY_DIR, "styles")
 
 # ---- 运行时配置文件（根 config/，跨实例共享）----
 MAIN_CONFIG_FILE = os.path.join(RUNTIME_CONFIG_DIR, "config.json")
+# 主配置拆分：config.json 只保留 LLM 核心（chat-llm / vl-llm），
+# 其余功能段各自独立成文件，由 ConfigManager 合并读取
+MESSAGE_QUEUE_FILE = os.path.join(RUNTIME_CONFIG_DIR, "message_queue.json")
+MESSAGE_SPLIT_FILE = os.path.join(RUNTIME_CONFIG_DIR, "message_split.json")
+PROFILE_REFRESH_FILE = os.path.join(RUNTIME_CONFIG_DIR, "profile_refresh.json")
+BOT_CONFIG_FILE = os.path.join(RUNTIME_CONFIG_DIR, "bot.json")
 TOOL_CONFIG_FILE = os.path.join(RUNTIME_CONFIG_DIR, "tool_config.json")
 ADMIN_CONFIG_FILE = os.path.join(RUNTIME_CONFIG_DIR, "admin_config.json")
 PRIVATE_CHAT_FILE = os.path.join(RUNTIME_CONFIG_DIR, "private_chat.json")
 REPLY_DECISION_FILE = os.path.join(RUNTIME_CONFIG_DIR, "reply_decision.json")
 CONNECTION_FILE = os.path.join(RUNTIME_CONFIG_DIR, "connection.yaml")
-
 # 必需数据文件
 QODER_AUTH_FILE = os.path.join(SYSTEM_DIR, "qoder", "auth.json")
 
