@@ -1,0 +1,21 @@
+{
+  "github_write_token": "${JOHA_GITHUB_TOKEN}",
+  "github_read_token": "",
+  "github_username": "",
+  "github_email": "",
+  "repo_tokens": {},
+  "active_repos": [],
+  "workspace_dir": "data/output/github_workspace",
+  "store_path": "data/state/github_store.json",
+  "max_retries": 3,
+  "max_questions": 12,
+  "test_command": "pytest",
+  "lint_command": "",
+  "auto_label": true,
+  "auto_comment": true,
+  "auto_review": true,
+  "auto_close_garbage": true,
+  "review_mode": "quick",
+  "llm_provider": "",
+  "model": ""
+}

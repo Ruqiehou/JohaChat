@@ -19,7 +19,11 @@
     "user_profile",
     "group_profile",
     "help",
-    "qq_web"
+    "qq_web",
+    "github",
+    "github_review",
+    "github_triage",
+    "github_fix"
   ],
   "gateway_usage": {
     "dir": "",

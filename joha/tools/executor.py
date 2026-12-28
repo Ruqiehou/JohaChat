@@ -126,15 +126,19 @@ class ToolExecutor:
             ):
                 call_args = (ctx.command_arg.strip(),)
 
+        timeout = ctx.timeout
+        if policy.timeout_seconds:
+            timeout = max(float(timeout), float(policy.timeout_seconds))
+
         try:
             if asyncio.iscoroutinefunction(handler):
                 call = handler(*call_args, **call_kwargs)
             else:
                 call = asyncio.to_thread(handler, *call_args, **call_kwargs)
-            raw_result = await asyncio.wait_for(call, timeout=ctx.timeout)
-        except asyncio.TimeoutError:
-            tprint("warning", f"[ToolExecutor] {ctx.tool_name} 超时 ({ctx.timeout}s)")
-            return ToolResult(False, f"工具执行超时（{ctx.timeout}秒）", error_code="TIMEOUT")
+            raw_result = await asyncio.wait_for(call, timeout=timeout)
+        except TimeoutError:
+            tprint("warning", f"[ToolExecutor] {ctx.tool_name} 超时 ({timeout}s)")
+            return ToolResult(False, f"工具执行超时（{timeout}秒）", error_code="TIMEOUT")
         except asyncio.CancelledError:
             tprint("warning", f"[ToolExecutor] {ctx.tool_name} 被取消")
             return ToolResult(False, "工具执行被中断", error_code="CANCELLED")

@@ -31,6 +31,7 @@ class ToolPolicy:
     requires_group_id: bool = False
     admin_only: bool = False
     cooldown_seconds: int | None = None
+    timeout_seconds: float | None = None
     side_effect: bool = False
     network_access: bool = False
     browser_access: bool = False
